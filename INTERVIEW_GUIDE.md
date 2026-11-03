@@ -94,14 +94,61 @@ YES means this exact behavior is present; overall security guarantee nahi. NOT V
 
 ## 2. Architecture + Folder Structure
 
-```text
-React SPA + Router + AuthContext
-      │ Axios HTTP; protected calls carry Bearer JWT
-      ▼
-Node / Express API
-      ├── MongoDB: users, File metadata, QRCode metadata
-      └── Cloudinary: original asset + QR PNG
+### Architecture diagram — current implementation
+
+```mermaid
+flowchart TB
+    subgraph Browsers["Browser layer — React SPA"]
+        Owner["Owner browser<br/>Signup / Login / Dashboard / GenerateQR<br/>Context: user + fileId; localStorage: JWT"]
+        Scanner["Scanner browser<br/>Public /print/:fileId page<br/>Print API requires its own JWT"]
+    end
+
+    subgraph Backend["Backend — single Node.js / Express app"]
+        Auth["Auth routes<br/>Register: bcrypt hash<br/>Login: signed JWT, 2h"]
+        JWT["isAuthenticated middleware<br/>Verify JWT; set req.user"]
+        Upload["Upload route + Multer<br/>CloudinaryStorage stream; 10 MiB cap"]
+        QR["QR controller<br/>Encode frontend print URL as PNG"]
+        Fetch["QR fetch route<br/>File ID + owner check"]
+        Print["Print metadata route<br/>File ID lookup<br/>GAP: no owner/share/expiry check"]
+        Delete["Delete route<br/>File ID + owner check<br/>Original cloud delete attempt, then DB deletes"]
+    end
+
+    DB[("MongoDB<br/>users / File / QRCode metadata")]
+    Cloud["Cloudinary<br/>Original document + QR PNG"]
+    Paper["Image popup → browser print dialog<br/>Physical print success unverified"]
+
+    Owner -->|"Register / Login"| Auth
+    Auth <-->|"Save user / email lookup"| DB
+    Auth -->|"JWT response"| Owner
+    Owner -->|"Upload / QR fetch / DELETE + Bearer JWT"| JWT
+    Scanner -->|"GET print metadata + own Bearer JWT"| JWT
+    JWT --> Upload
+    JWT --> Fetch
+    JWT --> Print
+    JWT --> Delete
+    Upload -->|"1. Original file stream"| Cloud
+    Upload -->|"2. Save File metadata"| DB
+    Upload -->|"3. Generate QR after File save"| QR
+    QR -->|"4. Upload QR PNG"| Cloud
+    QR -->|"5. Save QRCode metadata"| DB
+    Fetch <-->|"Owner File + stored QR lookup"| DB
+    Fetch -->|"QR image URL + file details"| Owner
+    Owner -.->|"External QR scan opens print URL; no JWT transfer"| Scanner
+    Print -->|"Read File metadata"| DB
+    Print -->|"Direct cloud URL + filename + MIME"| Scanner
+    Scanner -->|"Fetch image bytes directly"| Cloud
+    Scanner --> Paper
+    Owner -.->|"QR fetch starts 20-second browser timer → DELETE"| Delete
+    Delete -->|"Try original destroy; result unchecked"| Cloud
+    Delete -->|"Remove QRCode + File records"| DB
+
+    classDef gap fill:#fff1f2,stroke:#e11d48,color:#881337;
+    class Print,Delete gap;
 ```
+
+**Diagram ko kaise explain kare:** React UI API ko call karti hai; Express identity verify karke route execute karta hai. Mongo metadata rakhta hai, Cloudinary actual assets. Scanner bytes directly cloud se leta hai. Dotted arrows external scan aur browser timer triggers hain.
+
+**Current boundary:** Independent server expiry/cleanup worker absent. Timer browser par depend karta hai; QR cloud PNG delete nahi hoti. Diagram source flow dikhata hai, successful live deletion ka proof nahi.
 
 Single Express app hai; separate microservices nahi.
 Models aur kuch controllers separate hain, but file/print business logic route files mein hai.
@@ -533,6 +580,48 @@ api/v1 namespace present hai; actual v2 migration/backward-compatibility evidenc
 ## 6. Database
 
 File bytes Cloudinary mein hain. MongoDB account aur metadata rakhta hai. Mongoose schema validation app-side hai; foreign-key enforcement automatically nahi milta.
+
+### Database schema diagram — current Mongoose models
+
+```mermaid
+erDiagram
+    users ||..o{ File : "owns via File.user (intended ref)"
+    File ||..o{ QRCode : "referenced by QRCode.fileId"
+
+    users {
+        ObjectId _id PK "Mongoose default identifier"
+        String name "required; trim"
+        String email UK "required; unique index declared"
+        String password "required; bcrypt hash"
+        String phone "required"
+        Date createdAt "timestamps enabled"
+        Date updatedAt "timestamps enabled"
+    }
+
+    File {
+        ObjectId _id PK "Mongoose default identifier"
+        String filename "required; original filename"
+        String path "optional; Cloudinary secure URL"
+        Buffer content "optional; unused by upload flow"
+        String mimetype "required; declared multipart MIME"
+        Number size "required; bytes"
+        Date uploadDate "default Date.now"
+        ObjectId user FK "required; ref User mismatches users"
+        String PublicId "required; original cloud public_id"
+    }
+
+    QRCode {
+        ObjectId _id PK "Mongoose default identifier"
+        ObjectId fileId FK "required; ref File; not unique"
+        String qrCode "required; QR PNG cloud URL"
+        String fileUrl "required; frontend print URL"
+        Date createdAt "default Date.now"
+    }
+```
+
+**Relationships:** Ek user ki zero ya multiple File entries ho sakti hain. Upload flow normally ek File ka ek QRCode banata hai, but `fileId` unique nahi; schema multiple QR records allow karti hai. Partial failure par File ka QR record absent bhi ho sakta hai, isliye diagram `0..many` dikhata hai.
+
+**Legend / limitations:** PK = identifier; UK = unique index declaration; FK = logical ObjectId reference, database-enforced foreign key nahi. Dotted relationships logical references hain. `File.user` ka configured ref `User` hai, actual model `users`; owner ID queries alag se work karti hain. `expiresAt`, `usedAt`, share token aur QR cloud `public_id` current schema mein absent hain. Cloudinary assets in teen Mongo models ke bahar store hote hain.
 
 ### User schema — model name `users`
 
