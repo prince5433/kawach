@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import gsap from 'gsap';
 import { useAuth } from '../context/AuthContext';
 import { FaShieldAlt, FaLock, FaUserShield, FaFingerprint } from 'react-icons/fa';
@@ -8,7 +8,7 @@ import logo from '../assets/logo.svg';
 
 const Home = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, loading, logout } = useAuth();
 
   useEffect(() => {
     const tl = gsap.timeline();
@@ -41,13 +41,24 @@ const Home = () => {
   return (
     <div className="min-h-screen bg-black text-white">
       {/* Logo and Project Name */}
-      <div className="flex items-center px-8 py-6">
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 px-4 sm:px-8 py-6">
         <div className="flex items-center space-x-3">
           <img src={logo} alt="Kawach Logo" className="w-12 h-12 logo-container" />
           <h1 className="project-title text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-indigo-500 via-purple-500 to-indigo-400">
             KAWACH
           </h1>
         </div>
+        <nav aria-label="Account" className="flex flex-wrap items-center gap-3">
+          {loading ? <span role="status" className="text-sm text-gray-400">Restoring session…</span>
+            : user ? <>
+              <Link to="/dashboard" className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 rounded-lg">Dashboard</Link>
+              <button onClick={() => { logout(); navigate('/'); }}
+                className="px-4 py-2 bg-red-600 hover:bg-red-500 rounded-lg">Logout</button>
+            </> : <>
+              <Link to="/login" className="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg">Login</Link>
+              <Link to="/signup" className="px-4 py-2 border border-cyan-500 hover:bg-cyan-900 rounded-lg">Sign up</Link>
+            </>}
+        </nav>
       </div>
       {/* Hero Section */}
       <div className="relative overflow-hidden">
@@ -63,8 +74,8 @@ const Home = () => {
               ensuring privacy and protection in an increasingly connected world.
             </p>
              {/* Conditional rendering based on user state -> if user is not logged in the two buttons will be displayed */}
-            {!user && (  
-              <div className="hero-text flex gap-4 justify-center">
+            {!loading && !user && (
+              <div className="flex flex-wrap gap-4 justify-center">
                 <button
                   onClick={() => navigate('/login')}
                   className="bg-gradient-to-r from-blue-600 to-purple-600 px-8 py-4 rounded-lg hover:opacity-90 transition flex items-center gap-2"
@@ -80,6 +91,11 @@ const Home = () => {
                   Join Securely
                 </button>
               </div>
+            )}
+            {!loading && user && (
+              <Link to="/dashboard" className="inline-block bg-gradient-to-r from-cyan-600 to-blue-600 px-8 py-4 rounded-lg hover:opacity-90">
+                Go to dashboard
+              </Link>
             )}
           </div>
         </div>

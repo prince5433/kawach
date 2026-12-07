@@ -7,7 +7,7 @@
 
 ## 0. SABSE PEHLE YE PADHO — Current Reality Check
 
-> **Updated: 8 December 2026.** Ye guide current code ke hisaab se reconciled hai. Expiry aur single-use implemented hain; pending items ko neeche explicitly mark kiya hai. Latest verified checks: **16 frontend + 12 backend tests**, production build pass.
+> **Updated: 8 December 2026.** Ye guide current code ke hisaab se reconciled hai. Expiry aur single-use implemented hain; pending items ko neeche explicitly mark kiya hai. Latest verified checks: **19 frontend + 12 backend tests**, production build pass.
 
 | Resume / README Claim | Actual code | Status |
 |---|---|---|
@@ -24,7 +24,7 @@
 ### Resume wording jo defend ho sakti hai
 
 1. *“Built and deployed a MERN document-sharing prototype with Cloudinary uploads, QR-linked print pages, and a server-enforced 20-second access window.”*
-2. *“Implemented JWT authentication, atomic single-use document retrieval, access-status updates, session restoration, and cleanup retry handling; added 28 automated regression tests.”*
+2. *“Implemented JWT authentication, atomic single-use document retrieval, access-status updates, session restoration, and cleanup retry handling; added 31 automated regression tests.”*
 
 **Precise terms:** QR document ka link hai; authentication JWT se hoti hai. Once-only retrieval physical print count control nahi hai. AES, zero retention aur 99% claim remove/correct karo. Team project mein sirf apna actual contribution bolo.
 
@@ -239,7 +239,7 @@ Print endpoint bytes return karta hai; recipient `Blob` URL se loaded copy print
 Right-click/select/shortcut blocking sirf deterrent hai; screenshot/save prevention guarantee nahi. Cloud origin asset abhi private/authenticated storage mein migrate nahi hua; owner upload response mein original URL milta hai.
 
 ### 4.8 Frontend/Backend Access
-Dashboard/QR owner pages ProtectedRoute se guarded hain. Print screen backend JWT failure ko clear sign-in message deti hai. QR fetch/status/delete ownership check karte hain. Recipient print ke liye **valid JWT + active fileId link** chahiye; dedicated recipient-bound signed capability nahi. Stronger link authorization future hardening hai.
+Home page par account navigation always present hai: signed out ho toh Login/Sign up, signed in ho toh Dashboard/Logout; restore ke waqt loading status. Signed-in hero mein Go to dashboard bhi hai. Dashboard/QR owner pages ProtectedRoute se guarded hain. Print screen backend JWT failure ko clear sign-in message deti hai. QR fetch/status/delete ownership check karte hain. Recipient print ke liye **valid JWT + active fileId link** chahiye; dedicated recipient-bound signed capability nahi. Stronger link authorization future hardening hai.
 
 ---
 
@@ -339,11 +339,11 @@ Local `.env` ignored hain; tracked `client/.env.production` contains only blank 
 Render free service inactivity ke baad sleep kar sakti hai—demo se pehle site open karke ready rakho. Setup/troubleshooting Section 17 mein hai.
 
 ### 6.2 Actual Verification
-Latest run: **16 frontend + 12 backend tests pass (28 total)**; production build pass.
+Latest run: **19 frontend + 12 backend tests pass (31 total)**; production build pass.
 
 | Suite | Covered examples |
 |---|---|
-| Frontend: Vitest + Testing Library + jsdom | QR deadline/background tab, access detection/hide, failed cleanup retry, duplicate upload guard, session restore, print popup/navigation, replay + phone-login messages |
+| Frontend: Vitest + Testing Library + jsdom | Home login/logout/dashboard navigation + restoration transition, QR deadline/background tab, access detection/hide, failed cleanup retry, duplicate upload guard, session restore, print popup/navigation, replay + phone-login messages |
 | Backend: node:test + HTTP fetch | Local QR generation, deadline preservation, API expiry/replay, 8 concurrent requests/one byte response, failed storage fetch without consumption, owner status, /me, production deep routes |
 
 Backend DB/cloud operations mocked hain; live multi-instance race/load test nahi hua. Live tiny diagnostic PNG upload ~3.3s thi aur delete confirm hua—full-app performance benchmark nahi. Postman/all-format tests run hone ka unsupported claim mat karo.
@@ -461,7 +461,7 @@ Screenshot, browser save/cache, printing/spooler copies possible. no-store heade
 | Storage | Original cloud asset, bytes proxied to recipient | Private/authenticated delivery, lifecycle policy, streaming |
 | Session | LocalStorage JWT + /me restore | HttpOnly cookie design, CSRF defense, refresh/revocation, rate limiting |
 | Formats | Six extensions configured, image print popup | Content/malware validation, PDF/Word viewer/conversion, format fixtures |
-| Testing | 28 automated regression tests | CI, real DB/cloud integration, mobile browser and load tests |
+| Testing | 31 automated regression tests | CI, real DB/cloud integration, mobile browser and load tests |
 | Headers/errors | Frontend-origin CORS, JSON upload errors | Security headers; consistent login/signup errors; registration hash exclusion |
 
 ### 10.2 Interview se pehle kya practice karo
@@ -586,7 +586,7 @@ Ignored local .env; Render environment values, generated JWT secret; Atlas DB; n
 
 **Q26. Tests?**
 
-16 frontend Vitest + Testing Library, 12 backend node:test cases. Build passes. Backend DB/cloud mocked; full-format/live load tests not claimed.
+19 frontend Vitest + Testing Library, 12 backend node:test cases. Build passes. Backend DB/cloud mocked; full-format/live load tests not claimed.
 
 **Q27. Scale?**
 
@@ -618,7 +618,7 @@ Authentication, once-only authorization, expiry, UI state and physical deletion 
 | Single-use marker | consumedAt, atomic unused/unexpired update |
 | Owner status check | Roughly every 750ms |
 | QR PNG / correction | Data URL in DB / H |
-| Automated checks | 16 frontend + 12 backend; production build pass |
+| Automated checks | 19 frontend + 12 backend; production build pass |
 | Public demo | https://kawach-bnpf.onrender.com |
 
 ### Flow
@@ -743,7 +743,7 @@ Website: `http://localhost:5173`. API check: `http://localhost:8080/`; terminal 
 | Signup no auto-login, signup toast mismatch, registration hash response | Consistent signup/login/error UX + safe fields |
 | Image popup and extension allowlist | PDF/Word viewer, deep content checks, malware scanning |
 | Owner ref mismatch, no QR fileId uniqueness constraint | Schema/index hardening with migration plan |
-| 28 regression tests; external operations mocked | CI, actual Mongo/cloud race/failure tests, browser/load tests |
+| 31 regression tests; external operations mocked | CI, actual Mongo/cloud race/failure tests, browser/load tests |
 
 **Already fixed:** second QR cloud upload, expiry display/delete wait, owner accessed status, used-link replay, print reload logout, missing global toast host aur DB URI logging. CORS ab broad origin reflection ke bajaye configured frontend origin use karta hai. Inhe pending mat bolo.
 
@@ -762,7 +762,7 @@ Website: `http://localhost:5173`. API check: `http://localhost:8080/`; terminal 
 | TTL index? | None. expiresAt API checks exist; a worker must separately purge cloud files. |
 | Why phone login? | LocalStorage token is per browser/origin; laptop login doesn't transfer. |
 | Printing automatic after scan? | Scan → link tap → print page → Print Document click; popup/browser support needed. |
-| Tests done? | 16 frontend + 12 backend regression tests; DB/cloud mocked, live distributed/load evaluation pending. |
+| Tests done? | 19 frontend + 12 backend regression tests; DB/cloud mocked, live distributed/load evaluation pending. |
 
 ### 13.7 Demo & Troubleshooting
 
@@ -783,7 +783,7 @@ Website: `http://localhost:5173`. API check: `http://localhost:8080/`; terminal 
 
 **Code to show:** Dashboard → fileRoutes/qrExpiry → GenerateQR → printRoutes/documentDelivery → Print; auth ke liye AuthContext + authRoutes/me + authMiddleware. Deployment: render.yaml + app.js.
 
-**Latest verification:** 16 frontend + 12 backend tests, production build pass. User confirmed deployed phone scan/open flow; no claim of physical printer/load/security audit completion.
+**Latest verification:** 19 frontend + 12 backend tests, production build pass. User confirmed deployed phone scan/open flow; no claim of physical printer/load/security audit completion.
 
 ---
 
@@ -801,7 +801,7 @@ Implementation notes; core guide bhi current code se reconcile ki gayi hai.
 
 ### Verification actually run
 
-- `cd client` → `npm test`: **16 frontend tests pass** — pending/failed cloud delete, exact timer boundary, background-tab recovery, existing server deadline, duplicate upload prevention aur failed-upload recovery.
+- `cd client` → `npm test`: **19 frontend tests pass** — pending/failed cloud delete, exact timer boundary, background-tab recovery, existing server deadline, duplicate upload prevention aur failed-upload recovery.
 - `cd server` → `npm test`: **12 backend tests pass** — QR generation without remote upload, atomic deadline initialization/preservation, expired QR/print rejection aur JSON upload-error handling. Backend tests mock DB/cloud calls; full database integration/load tests nahi hain.
 - Frontend production build aur changed frontend files/tests ka targeted ESLint pass. Changed backend route/middleware syntax checks pass.
 - Live Cloudinary diagnostic: tiny disposable PNG ~3.3 seconds mein upload hui; diagnostic asset successfully delete kiya. Ye full-app benchmark ya large-file speed guarantee nahi hai.
@@ -821,7 +821,7 @@ Print popup pehle `window.opener.location.href` se parent page reload karta tha.
 - Print dialog close/finish ke baad ab React navigation use hoti hai; parent page full reload nahi hota. One-second forced popup-close timer bhi remove hua; `afterprint` event use hota hai. Print dialog close hona physical printing success ka proof nahi hai.
 - New tab/refresh par AuthContext existing token ke saath `GET /api/v1/auth/me` call karke verified user restore karta hai. ProtectedRoute restoration complete hone tak wait karta hai. Endpoint password hash return nahi karta.
 - Invalid/expired token backend reject kare to login dobara chahiye. JWT expiry abhi bhi 2 hours hai; new session storage/security redesign nahi hua.
-- Verification: **16 frontend + 12 backend tests pass**; production build pass. Isme print ke baad React navigation/token preservation aur new-page session restoration ke regression tests included hain.
+- Verification: **19 frontend + 12 backend tests pass**; production build pass. Isme print ke baad React navigation/token preservation aur new-page session restoration ke regression tests included hain.
 
 ## 15. Single-use Document Access — Implemented Follow-up
 
@@ -835,7 +835,7 @@ Single-use implementation ki details; same behavior core architecture/API/Q&A se
 
 **Important distinctions:** Ye once-only API retrieval hai, physical print count control nahi. Server claim ke baad recipient connection fail ho toh QR consumed reh sakta hai; automatic reset nahi hota. Browser mein mil chuki copy/screenshot/print spooler ko server erase nahi kar sakta. Original cloud asset ko owner-side cleanup request delete karti hai; owner tab closed ho toh independent cleanup worker abhi bhi pending hai. Existing Cloudinary links already obtained before this update are outside the new API's single-use enforcement. AES aur zero-retention guarantee is update ka part nahi hain.
 
-**Verification:** **16 frontend + 12 backend tests pass**, production build pass. Eight simultaneous print HTTP requests ka regression test exactly one successful byte response assert karta hai; storage failure without consumption, owner access status, UI timer/link removal, cleanup-failure behavior, blocked popup aur replay messaging bhi covered hain. DB/cloud operations backend tests mein mocked hain; live multi-instance/MongoDB load test run nahi hua.
+**Verification:** **19 frontend + 12 backend tests pass**, production build pass. Eight simultaneous print HTTP requests ka regression test exactly one successful byte response assert karta hai; storage failure without consumption, owner access status, UI timer/link removal, cleanup-failure behavior, blocked popup aur replay messaging bhi covered hain. DB/cloud operations backend tests mein mocked hain; live multi-instance/MongoDB load test run nahi hua.
 
 **Interview line:** “I enforce single-use document retrieval with an atomic MongoDB claim and server-side expiry. The owner page observes access status and hides the QR immediately after detecting consumption; the recipient receives document bytes rather than a reusable cloud URL.”
 
@@ -865,7 +865,7 @@ Backend restart aur frontend refresh ke baad naya upload use karke demo karo.
 
 **Local phone demo only:** Same Wi-Fi → server `FRONTEND_URL=http://<laptop-IP>:5173`, client `VITE_BACKEND_API=http://<laptop-IP>:8080` → restart backend, frontend `npm run dev -- --host 0.0.0.0` → phone par isi frontend address mein pehle login → laptop se new upload/QR → Camera/Google Lens scan → **Print Document**. Phone ka `localhost` laptop nahi hai; dialog scanned device par khulta hai. Current popup image printing ke liye hai; PDF/Word printing abhi reliable support nahi hai.
 
-**Verified:** 16 frontend + 12 backend tests pass; production build pass. Tests: `cd client` → `npm test`; `cd server` → `npm test`.
+**Verified:** 19 frontend + 12 backend tests pass; production build pass. Tests: `cd client` → `npm test`; `cd server` → `npm test`.
 
 **Resume/interview safe line:** “Implemented server-enforced 20-second QR expiry and atomic single-use document retrieval, with access-status updates, cleanup retry handling, and JWT-based session restoration.”
 
@@ -897,6 +897,6 @@ Backend restart aur frontend refresh ke baad naya upload use karke demo karo.
 
 **Interview demo:** Render free web services spin down after 15 minutes without incoming traffic, so open the site before the demo and wait for it to wake up. The 20-second QR window starts only when you generate/retrieve the QR. Official references: [Render free service behavior](https://render.com/docs/free), [Render environment variables](https://render.com/docs/environment-variables), [Atlas connection setup](https://www.mongodb.com/docs/atlas/connect-to-database-deployment/).
 
-**Deployment validation:** 16 frontend + 12 backend tests pass; production build passes. The deployment regression test covers homepage/login/direct QR routes and ensures missing API/assets return 404 instead of React HTML. Deployment is https://kawach-bnpf.onrender.com; user confirmed the phone scan/open flow after phone login. Test passes do not prove physical printing, load capacity or guaranteed retention.
+**Deployment validation:** 19 frontend + 12 backend tests pass; production build passes. The deployment regression test covers homepage/login/direct QR routes and ensures missing API/assets return 404 instead of React HTML. Deployment is https://kawach-bnpf.onrender.com; user confirmed the phone scan/open flow after phone login. Test passes do not prove physical printing, load capacity or guaranteed retention.
 
-**Phone login follow-up:** Laptop ka JWT phone mein transfer nahi hota. Google Lens se khola gaya page same phone/browser origin mein login chahta hai. Missing/invalid token par print page ab generic connection error ke bajaye **Sign in to open this document** aur sign-in button dikhata hai. Pehle phone par login, phir owner se fresh QR generate/scan karo; login karne se old QR ki 20-second validity reset nahi hoti. Current validation: 16 frontend + 12 backend tests pass, build pass.
+**Phone login follow-up:** Laptop ka JWT phone mein transfer nahi hota. Google Lens se khola gaya page same phone/browser origin mein login chahta hai. Missing/invalid token par print page ab generic connection error ke bajaye **Sign in to open this document** aur sign-in button dikhata hai. Pehle phone par login, phir owner se fresh QR generate/scan karo; login karne se old QR ki 20-second validity reset nahi hoti. Current validation: 19 frontend + 12 backend tests pass, build pass.
