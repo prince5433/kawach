@@ -32,7 +32,7 @@ export const isAuthenticated = async (req, res, next) => {
         next();
     } catch (err) {
         console.log(err);
-        res.status(400).send('Invalid token.');
+        res.status(401).send('Invalid token.');
     }
 };
 

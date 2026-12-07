@@ -13,6 +13,7 @@ const Print = () => {
   const documentRequest = useRef(null);
   const documentUrl = useRef(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const [needsLogin, setNeedsLogin] = useState(false);
 
   useEffect(() => {
     // Check if fileId exists
@@ -63,7 +64,11 @@ const Print = () => {
         });
       } catch (error) {
         if (!active) return;
-        const message = error.response?.status === 410
+        const loginRequired = [400, 401].includes(error.response?.status);
+        setNeedsLogin(loginRequired);
+        const message = loginRequired
+          ? 'Please sign in on this phone in this browser. Then ask the owner for a fresh QR code and scan it within 20 seconds.'
+          : error.response?.status === 410
           ? 'This document has already been accessed or the QR code has expired. Ask the owner for a new upload.'
           : 'Unable to load the document. Please check your connection.';
         toast.error(message);
@@ -142,8 +147,10 @@ const Print = () => {
 
   if (errorMessage) {
     return <main className="min-h-screen bg-black text-white p-8">
-      <h1 className="text-2xl mb-4">Document unavailable</h1>
+      <h1 className="text-2xl mb-4">{needsLogin ? 'Sign in to open this document' : 'Document unavailable'}</h1>
       <p role="alert">{errorMessage}</p>
+      {needsLogin && <button onClick={() => navigate('/login')}
+        className="mt-6 px-6 py-3 bg-cyan-600 rounded-lg">Sign in</button>}
     </main>;
   }
 

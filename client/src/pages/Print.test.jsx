@@ -54,3 +54,15 @@ it('shows an already-accessed message instead of redirecting a replay to login',
   expect(screen.queryByRole('button', { name: 'Print Document' })).toBeNull();
   expect(mocks.navigate).not.toHaveBeenCalled();
 });
+
+it.each([400, 401])('shows sign-in instructions for an unauthenticated phone (HTTP %s)', async status => {
+  mocks.navigate.mockClear();
+  axios.get.mockRejectedValue({ response: { status } });
+  await act(async () => { render(<Print />); });
+  expect(screen.getByText('Sign in to open this document')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toContain('fresh QR code');
+  expect(screen.getByRole('alert').textContent).not.toContain('check your connection');
+  expect(screen.queryByRole('button', { name: 'Print Document' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(mocks.navigate).toHaveBeenCalledWith('/login');
+});
