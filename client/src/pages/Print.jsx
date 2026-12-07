@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FaPrint } from 'react-icons/fa';
 import axios from 'axios';
@@ -10,6 +10,9 @@ const Print = () => {
   const containerRef = useRef(null);
   const [fileData, setFileData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const documentRequest = useRef(null);
+  const documentUrl = useRef(null);
+  const [errorMessage, setErrorMessage] = useState('');
 
   useEffect(() => {
     // Check if fileId exists
@@ -38,29 +41,35 @@ const Print = () => {
       }
     };
 
-    // Fetch file data
+    let active = true;
+    // Fetch document bytes once; never expose a reusable cloud URL.
     const fetchFile = async () => {
       try {
         console.log('Fetching file with ID:', fileId);
-        const response = await axios.get(`/api/v1/print/${fileId}`, {
-          headers: {
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
-          }
-        });
-
-        if (response.data.success) {
-          console.log('File data received');
-          setFileData(response.data.file);
-        } else {
-          toast.error('Failed to load document');
-          navigate('/dashboard');
+        if (!documentRequest.current) {
+          documentRequest.current = axios.get(`/api/v1/print/${fileId}`, {
+            responseType: 'blob',
+            headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+          });
         }
+        const response = await documentRequest.current;
+        if (!active) return;
+        const url = URL.createObjectURL(response.data);
+        documentUrl.current = url;
+        setFileData({
+          url,
+          filename: decodeURIComponent(response.headers?.['x-document-name'] || 'Document'),
+          mimetype: response.data.type,
+        });
       } catch (error) {
-        console.error('Error fetching file:', error);
-        toast.error('Error loading document');
-        navigate('/dashboard');
+        if (!active) return;
+        const message = error.response?.status === 410
+          ? 'This document has already been accessed or the QR code has expired. Ask the owner for a new upload.'
+          : 'Unable to load the document. Please check your connection.';
+        toast.error(message);
+        setErrorMessage(message);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
@@ -69,17 +78,20 @@ const Print = () => {
     document.addEventListener('keydown', handleKeyDown);
     
     // Disable drag and select
-    document.addEventListener('selectstart', e => e.preventDefault());
-    document.addEventListener('dragstart', e => e.preventDefault());
+    const preventDefault = e => e.preventDefault();
+    document.addEventListener('selectstart', preventDefault);
+    document.addEventListener('dragstart', preventDefault);
 
     fetchFile();
 
     // Cleanup event listeners
     return () => {
+      active = false;
+      if (documentUrl.current) URL.revokeObjectURL(documentUrl.current);
       document.removeEventListener('contextmenu', handleContextMenu);
       document.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('selectstart', e => e.preventDefault());
-      document.removeEventListener('dragstart', e => e.preventDefault());
+      document.removeEventListener('selectstart', preventDefault);
+      document.removeEventListener('dragstart', preventDefault);
     };
   }, [fileId, navigate]);
 
@@ -93,63 +105,47 @@ const Print = () => {
       const printWindow = window.open('', '_blank');
       if (!printWindow) {
         toast.error('Please allow popups to print');
-        navigate('/dashboard');
         return;
       }
 
-      printWindow.document.write(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <title>Print Document</title>
-          <style>
-            body { margin: 0; -webkit-print-color-adjust: exact; }
-            img { max-width: 100%; height: auto; }
-            @media print {
-              body { margin: 0; }
-            }
-          </style>
-          <script>
-            // Block right click and keyboard shortcuts
-            document.addEventListener('contextmenu', e => e.preventDefault());
-            document.addEventListener('keydown', e => {
-              if (e.ctrlKey || e.key === 'F12') e.preventDefault();
-            });
-            
-            function handleAfterPrint() {
-              window.close();
-              window.opener.location.href = '/dashboard';
-            }
-
-            function handlePrint() {
-              window.print();
-              // Set a timeout to check if printing was cancelled
-              setTimeout(() => {
-                handleAfterPrint();
-              }, 1000);
-            }
-
-            // Listen for the afterprint event
-            window.addEventListener('afterprint', handleAfterPrint);
-            
-            // If window is closed without printing, redirect
-            window.addEventListener('unload', () => {
-              window.opener.location.href = '/dashboard';
-            });
-          </script>
-        </head>
-        <body>
-          <img src="${fileData.url}" alt="Document" onload="handlePrint();" />
-        </body>
-        </html>
-      `);
-      printWindow.document.close();
+      // Use React navigation after printing; a full page reload loses in-memory UI state.
+      let finished = false;
+      const finishPrint = () => {
+        if (finished) return;
+        finished = true;
+        if (!printWindow.closed) printWindow.close();
+        navigate('/dashboard');
+      };
+      printWindow.addEventListener('afterprint', finishPrint, { once: true });
+      printWindow.document.title = 'Print Document';
+      const style = printWindow.document.createElement('style');
+      style.textContent = 'body { margin: 0; } img { max-width: 100%; height: auto; }';
+      printWindow.document.head.appendChild(style);
+      const image = printWindow.document.createElement('img');
+      image.alt = 'Document';
+      image.onload = () => {
+        if (printWindow.closed) return;
+        printWindow.focus();
+        printWindow.print();
+      };
+      image.onerror = () => {
+        printWindow.close();
+        toast.error('Unable to load the document for printing');
+      };
+      image.src = fileData.url;
+      printWindow.document.body.appendChild(image);
     } catch (error) {
       console.error('Print error:', error);
       toast.error('Error printing document');
-      navigate('/dashboard');
     }
   };
+
+  if (errorMessage) {
+    return <main className="min-h-screen bg-black text-white p-8">
+      <h1 className="text-2xl mb-4">Document unavailable</h1>
+      <p role="alert">{errorMessage}</p>
+    </main>;
+  }
 
   if (loading) {
     return (
@@ -190,7 +186,7 @@ const Print = () => {
           </button>
 
           <p className="text-sm text-gray-400 text-center mt-4">
-            This is a one-time print access. The link will expire after printing.
+            This link has been consumed. You can print this loaded copy; reopening the link will be rejected.
           </p>
         </div>
       </div>

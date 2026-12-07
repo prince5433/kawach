@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaUser, FaUpload, FaHistory, FaSignOutAlt, FaLock, FaQrcode } from 'react-icons/fa';
+import { FaUser, FaUpload, FaSignOutAlt, FaLock } from 'react-icons/fa';
 import { useAuth } from '../context/AuthContext';
 import Animate from '../components/Animate';
 import axios from 'axios';
@@ -13,6 +13,9 @@ const Dashboard = () => {
   const [selectedFile, setSelectedFile] = useState(null); // Stores the file that the user has selected or dropped.
   const [dragActive, setDragActive] = useState(false);  //Tracks whether the drag-and-drop zone is active (e.g., while dragging a file over it).
   const securityMessageRef = useRef(null);
+  const uploadInFlight = useRef(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
   // Security message for users
   const securityMessage = {
@@ -39,6 +42,7 @@ const Dashboard = () => {
     e.preventDefault();
     e.stopPropagation();
     setDragActive(false);
+    if (uploadInFlight.current) return;
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
       const file = e.dataTransfer.files[0];
       setSelectedFile(file);
@@ -47,6 +51,7 @@ const Dashboard = () => {
   };
 
   const handleFileSelect = async (e) => {
+    if (uploadInFlight.current) return;
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       setSelectedFile(file);
@@ -55,32 +60,48 @@ const Dashboard = () => {
   };
 
   const handleUpload = async (file) => {
+    if (!file || uploadInFlight.current) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setSelectedFile(null);
+      toast.error('Maximum file size is 10 MB');
+      return;
+    }
+    uploadInFlight.current = true;
+    setUploading(true);
+    setFile(null);
+    setUploadProgress(0);
     try {
-      console.log('Upload started, file:', file);
-      if (!file) return;
       
       const formData = new FormData();
       formData.append('file', file);
-      console.log('FormData created with file');
+
 
       const res = await axios.post('/api/v1/file/upload', formData, {
+        timeout: 45000,
+        onUploadProgress: event => {
+          if (event.total) setUploadProgress(Math.round(event.loaded * 100 / event.total));
+        },
         headers: {
-          'Content-Type': 'multipart/form-data',
           'Authorization': `Bearer ${localStorage.getItem('token')}`
         }
       });
-      console.log('Upload response:', res.data);
+
       
       if (res.data.success) {
         setFile(res.data.fileId);
         toast.success('File uploaded successfully');
         navigate('/generate-qr'); // Navigate after successful upload   ?????????
       } else {
-        toast.error(res.data.message);
+        setSelectedFile(null);
+        toast.error(res.data.message || 'Upload failed. Please try again.');
       }
     } catch (error) {
       console.error('Upload error details:', error.response?.data || error.message);
-      toast.error('Error uploading file');
+      setSelectedFile(null);
+      toast.error(error.response?.data?.message || 'Upload failed. Check your connection and retry.');
+    } finally {
+      uploadInFlight.current = false;
+      setUploading(false);
     }
   };
 
@@ -140,9 +161,10 @@ const Dashboard = () => {
                 <p className="text-cyan-500">Selected: {selectedFile.name}</p>
                 <button
                   onClick= {() => navigate('/generate-qr')}
+                  disabled={uploading}
                   className="bg-gradient-to-r from-cyan-600 to-blue-600 px-6 py-3 rounded-lg hover:opacity-90 transition"
                 >
-                  Generate QR Code
+                  {uploading ? (uploadProgress < 100 ? `Uploading ${uploadProgress}%…` : 'Saving document…') : 'Generate QR Code'}
                 </button>
               </div>
             ) : (   //if not selected run this
@@ -157,6 +179,7 @@ const Dashboard = () => {
                   className="hidden"
                   id="fileInput"
                   name="file"
+                  accept=".jpg,.jpeg,.png,.pdf,.doc,.docx"
                 />
                 <label
                   htmlFor="fileInput"

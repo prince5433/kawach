@@ -1,6 +1,9 @@
 import mongoose from 'mongoose';
 
 const qrSchema = new mongoose.Schema({
+    // Starts on first QR retrieval; repeated requests cannot extend this deadline.
+    expiresAt: { type: Date },
+    consumedAt: { type: Date },
     // fileId: This field is used to store the ID of the file associated with the QR code.
     // We have added this field to establish a relationship between the QR code and the file.
     // The type is set to ObjectId to match the ID type in the File model.

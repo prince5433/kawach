@@ -51,9 +51,11 @@ export const deleteFileFromCloudinary = async (publicId) => {
     try {
         if (!publicId) throw new Error('Public ID is required');
         
+        let imageMissing = false;
         // Try deleting as image first (most common case)
         try {
-            const result = await cloudinary.uploader.destroy(publicId);
+            const result = await cloudinary.uploader.destroy(publicId, { invalidate: true, timeout: 10000 });
+            imageMissing = result.result === 'not found';
             if (result.result === 'ok') {
                 console.log('File deleted successfully from Cloudinary');
                 return { success: true, message: 'File deleted successfully' };
@@ -66,9 +68,11 @@ export const deleteFileFromCloudinary = async (publicId) => {
         try {
             console.log('Attempting to delete as raw:', publicId);
             const result = await cloudinary.uploader.destroy(publicId, {
-                resource_type: "raw"
+                resource_type: "raw",
+                invalidate: true,
+                timeout: 10000
             });
-            if (result.result === 'ok') {
+            if (result.result === 'ok' || (imageMissing && result.result === 'not found')) {
                 console.log('File deleted successfully from Cloudinary');
                 return { success: true, message: 'File deleted successfully' };
             }

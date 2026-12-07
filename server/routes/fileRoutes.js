@@ -6,6 +6,7 @@ import { generateQRCode } from '../controllers/qrcodeController.js';
 import FileModel from '../models/fileModel.js';
 import {  deleteFileFromCloudinary } from '../utils/cloudinary.js';
 import dotenv from 'dotenv';
+import { activateQRCode } from '../utils/qrExpiry.js';
 
 dotenv.config();
 
@@ -39,7 +40,7 @@ router.post('/upload', isAuthenticated, upload.single('file'), async (req, res) 
         await newFile.save();
 
         // Generate QR Code for the file URL
-        const qrCode = await generateQRCode(newFile._id, `${process.env.FRONTEND_URL}/print/${newFile._id}`);
+        await generateQRCode(newFile._id, `${process.env.FRONTEND_URL}/print/${newFile._id}`);
 
         res.status(200).send({
             success: true,
@@ -78,18 +79,29 @@ router.get('/qrcode/:fileId', isAuthenticated, async (req, res) => {
         }
 
         // Get the QR code for this specific file
-        const qrCode = await QRModel.findOne({ fileId: file._id });
+        const qrCode = await activateQRCode(QRModel, file._id);
         if (!qrCode) {
             return res.status(404).send({
                 success: false,
                 message: 'QR code not found for this file'
             });
         }
+        const now = new Date();
+        if (qrCode.consumedAt) {
+            return res.status(410).send({ success: false, status: 'accessed', message: 'Document already accessed. Upload again to share a new copy.' });
+        }
+        if (qrCode.expiresAt <= now) {
+            return res.status(410).send({ success: false, message: 'QR code has expired. Upload the document again.' });
+        }
+        res.set('Cache-Control', 'no-store');
         res.status(200).send({
             success: true,
             qrCode: qrCode.qrCode,
+            printUrl: qrCode.fileUrl,
             fileName: file.filename,
-            uploadDate: file.uploadDate
+            uploadDate: file.uploadDate,
+            expiresAt: qrCode.expiresAt,
+            serverTime: now
         });
     } catch (error) {
         console.error('QR Code fetch error:', error);
@@ -98,6 +110,22 @@ router.get('/qrcode/:fileId', isAuthenticated, async (req, res) => {
             message: 'Error fetching QR code',
             error: error.message
         });
+    }
+});
+
+// Lightweight owner-only status for keeping the QR screen in sync across devices.
+router.get('/status/:fileId', isAuthenticated, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+        const file = await FileModel.findOne({ _id: req.params.fileId, user: req.user._id });
+        if (!file) return res.status(404).json({ message: 'File unavailable or unauthorized' });
+        const qr = await QRModel.findOne({ fileId: file._id });
+        if (!qr) return res.status(404).json({ message: 'QR unavailable' });
+        const status = qr.consumedAt ? 'accessed'
+            : qr.expiresAt && qr.expiresAt <= new Date() ? 'expired' : 'active';
+        res.json({ success: true, status });
+    } catch {
+        res.status(500).json({ message: 'Unable to check document status' });
     }
 });
 
@@ -124,15 +152,21 @@ router.delete('/delete/:fileId', isAuthenticated, async (req, res) => {
 
         console.log("Found file:", file);
 
+        // Disable access before waiting for the cloud deletion request.
+        await QRModel.updateMany({ fileId: file._id }, { $set: { expiresAt: new Date() } });
+
         // Delete from Cloudinary using publicid
         if (file.PublicId) {
             console.log("Attempting to delete from Cloudinary with PublicId:", file.PublicId);
             try {
-                await deleteFileFromCloudinary(file.PublicId);
+                const result = await deleteFileFromCloudinary(file.PublicId);
+                if (!result.success) {
+                    return res.status(502).send({ success: false, message: 'QR expired, but cloud deletion failed. Please retry.' });
+                }
                 console.log("Successfully deleted from Cloudinary");
             } catch (cloudinaryError) {
                 console.error("Cloudinary deletion error:", cloudinaryError);
-                // continue with database delete 
+                return res.status(502).send({ success: false, message: 'Cloud deletion failed. Please retry.' });
             }
         }
 
@@ -146,6 +180,7 @@ router.delete('/delete/:fileId', isAuthenticated, async (req, res) => {
 
         res.status(200).send({
             success: true,
+            accessed: Boolean(deletedQR?.consumedAt),
             message: 'File deleted successfully'
         });
     } catch (error) {
@@ -156,6 +191,19 @@ router.delete('/delete/:fileId', isAuthenticated, async (req, res) => {
             error: error.message
         });
     }
+});
+
+// Multer/Cloudinary failures occur before the upload route's try/catch.
+router.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    if (error.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({ success: false, message: 'Maximum file size is 10 MB' });
+    }
+    console.error('File upload failed:', error.code || error.name || 'Cloudinary error');
+    const timeout = error.code === 'ETIMEDOUT' || error.http_code === 499;
+    res.status(timeout ? 504 : 502).json({ success: false,
+        message: timeout ? 'Cloud upload timed out. Please retry on a stable connection.'
+            : 'Cloud upload failed. Please check your connection and retry.' });
 });
 
 export default router;

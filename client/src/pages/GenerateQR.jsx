@@ -1,60 +1,123 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { FaLock, FaArrowLeft, FaTrash, FaQrcode } from 'react-icons/fa';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { FaLock, FaArrowLeft, FaQrcode } from 'react-icons/fa';
 import { useAuth } from '../context/AuthContext';
 import Animate from '../components/Animate';
 import axios from 'axios';
-import { toast, Toaster } from 'react-hot-toast';
+import { toast } from 'react-hot-toast';
 
 const GenerateQR = () => {
   const navigate = useNavigate();
-  const { user, fileId } = useAuth();
+  const { fileId, logout } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [qrGenerated, setQrGenerated] = useState(false);
   const [qrCode, setQrCode] = useState(null);
-  const [qrCodeUrl, setQrCodeUrl] = useState(null);
   const [documentInfo, setDocumentInfo] = useState(null);
   const [timeLeft, setTimeLeft] = useState(20); // 1 minutes in seconds
-  const [timerActive, setTimerActive] = useState(false);
+  const [expiresAt, setExpiresAt] = useState(null);
+  const [expired, setExpired] = useState(false);
+  const expirationHandled = useRef(false);
+  const accessHandled = useRef(false);
+  const [accessed, setAccessed] = useState(false);
+
+  const handleAccessed = useCallback((cleanup = true) => {
+    if (accessHandled.current) return;
+    accessHandled.current = true;
+    expirationHandled.current = true;
+    setAccessed(true);
+    setExpired(false);
+    setQrCode(null);
+    setQrGenerated(false);
+    setDocumentInfo(null);
+    setTimeLeft(0);
+    setExpiresAt(null);
+    setError(null);
+    if (cleanup) {
+      axios.delete(`/api/v1/file/delete/${fileId}`, {
+        timeout: 15000,
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+      }).catch(err => {
+        if (err.response?.status !== 404) setError('Document accessed. File cleanup could not be confirmed; please retry deletion.');
+      });
+    }
+  }, [fileId]);
 
   useEffect(() => {
-    let timer;
-    if (timerActive && timeLeft > 0) {
-      timer = setInterval(() => {
-        setTimeLeft((prevTime) => {
-          if (prevTime <= 1) {
-            clearInterval(timer);
-            handleQRExpiration();
-            return 0;
-          }
-          return prevTime - 1;
+    if (!expiresAt || !fileId) return;
+    let active = true;
+    let checking = false;
+    const controller = new AbortController();
+    const checkStatus = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const { data } = await axios.get(`/api/v1/file/status/${fileId}`, {
+          signal: controller.signal,
+          timeout: 3000,
+          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
         });
-      }, 1000);
-    }
-    return () => clearInterval(timer);
-  }, [timerActive, timeLeft]);
+        if (active && data.status === 'accessed') handleAccessed();
+      } catch { /* Temporary status failures must not extend the local expiry. */ }
+      finally { checking = false; }
+    };
+    const timer = setInterval(checkStatus, 750);
+    document.addEventListener('visibilitychange', checkStatus);
+    return () => {
+      active = false;
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', checkStatus);
+    };
+  }, [expiresAt, fileId, handleAccessed]);
 
-  const handleQRExpiration = async () => {
-    try {
-      if (fileId && timerActive) { // Only delete if timer is active
-        console.log('QR Code expired, deleting file...');
-        setTimerActive(false); // Prevent multiple delete calls
-        await axios.delete(`/api/v1/file/delete/${fileId}`, {
-          headers: {
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
-          }
+  useEffect(() => {
+    if (!expiresAt || !fileId) return;
+    const update = () => {
+      const remaining = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      if (remaining > 0 || expirationHandled.current) return;
+      expirationHandled.current = true;
+      // Hide first. Cloud deletion must never control whether an expired QR is visible.
+      setQrCode(null);
+      setQrGenerated(false);
+      setDocumentInfo(null);
+      setExpired(true);
+      axios.delete(`/api/v1/file/delete/${fileId}`, {
+        timeout: 15000,
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+      }).then(response => {
+        if (response?.data?.accessed) handleAccessed(false);
+        else toast.success('QR expired and file deleted');
+      })
+        .catch(() => {
+          setError('QR expired. File cleanup failed; please retry deletion.');
+          toast.error('QR expired, but file cleanup could not be confirmed');
         });
-        setQrCode(null);
-        setQrGenerated(false);
-        setDocumentInfo(null);
-        toast.success('QR Code has expired and file has been deleted');
-        navigate('/dashboard');
-      }
-    } catch (error) {
-      console.error('Error deleting file:', error);
-      toast.error('Error deleting file');
-    }
+    };
+    update();
+    const timer = setInterval(update, 200);
+    // Recalculate after a background tab is restored instead of counting timer ticks.
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [expiresAt, fileId, handleAccessed]);
+
+  const retryCleanup = async () => {
+    setLoading(true);
+    try {
+      await axios.delete(`/api/v1/file/delete/${fileId}`, {
+        timeout: 15000,
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+      });
+      setError(null);
+      toast.success('File deleted');
+    } catch (err) {
+      if (err.response?.status === 404) setError(null);
+      else setError('Unable to confirm file deletion; retry shortly.');
+    } finally { setLoading(false); }
   };
 
   const generateQRCode = async () => {
@@ -74,7 +137,8 @@ const GenerateQR = () => {
       //  // Simulate API delay
       //  await new Promise(resolve => setTimeout(resolve, 7000));  
 
-      // Fetch qr code
+      // Include request time so network latency cannot extend the displayed lifetime.
+      const requestStarted = Date.now();
       const res = await axios.get(`/api/v1/file/qrcode/${fileId}`, {
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('token')}`
@@ -85,29 +149,39 @@ const GenerateQR = () => {
         throw new Error(res.data.message);
       }
 
-      const { qrCode, fileName, uploadDate } = res.data;
+      const { qrCode, printUrl, fileName, uploadDate, expiresAt: serverExpiry, serverTime } = res.data;
+      const remaining = new Date(serverExpiry).getTime() - new Date(serverTime).getTime();
+      if (!Number.isFinite(remaining) || remaining <= 0) {
+        setExpired(true);
+        return;
+      }
       
       // Set the new QR code
       setQrCode(qrCode);
       setDocumentInfo({
         name: fileName,
+        // Keep the link visible when a running older backend omits printUrl.
+        printUrl: printUrl || `${window.location.origin}/print/${encodeURIComponent(fileId)}`,
         uploadDate: new Date(uploadDate).toLocaleDateString(),
         status: 'Active'
       });
       setQrGenerated(true);
       
       // Start the timer
-      setTimeLeft(20);
-      setTimerActive(true);
+      expirationHandled.current = false;
+      setTimeLeft(Math.ceil(remaining / 1000));
+      setExpiresAt(requestStarted + remaining);
 
     } catch (error) {
-      setError(error.message || 'Failed to generate QR code');
+      setError(error.response?.data?.message || 'Failed to generate QR code');
+      if (error.response?.data?.status === 'accessed') handleAccessed(false);
+      else if (error.response?.status === 410) setExpired(true);
       console.error('QR Generation Error:', error);
       if (error.response?.status === 401) {
         logout();
         navigate('/');
       } else {
-        setError('Failed to generate QR code. Please try again.');
+        setError(error.response?.data?.message || 'Failed to generate QR code. Please try again.');
         toast.error('Failed to generate QR code');
       }
     } finally {
@@ -142,9 +216,12 @@ const GenerateQR = () => {
 
       {/* Main Content */}
       <div className="max-w-4xl mx-auto px-4 py-8 overflow-hidden">
+        {error && <p role="alert" className="text-red-400 mt-4">{error}</p>}
+        {(expired || accessed) && error && <button onClick={retryCleanup} disabled={loading}
+          className="mt-4 px-4 py-2 bg-gray-800 rounded-lg">Retry file deletion</button>}
         {/* QR Code Section */}
         <div className="mt-8">
-          {qrGenerated ? (
+          {qrGenerated && timeLeft > 0 ? (
             <div className="space-y-8">
               {/* QR Code Display */}
               <div className="relative">
@@ -191,7 +268,7 @@ const GenerateQR = () => {
                           <div className="w-full bg-gray-800 rounded-full h-4 overflow-hidden">
                             <div 
                               className="h-full bg-gradient-to-r from-cyan-500 to-purple-500 transition-all duration-1000"
-                              style={{ width: `${(timeLeft / 60) * 100}%` }}
+                              style={{ width: `${(timeLeft / 20) * 100}%` }}
                             ></div>
                           </div>
                           <span className="text-lg font-mono text-cyan-400 min-w-[4rem]">
@@ -203,6 +280,12 @@ const GenerateQR = () => {
                       <p className="text-sm text-gray-400 mt-4">
                         This QR code will expire in {timeLeft} seconds. Please scan it before it expires.
                       </p>
+                      {documentInfo?.printUrl && (
+                        <a href={documentInfo.printUrl} target="_blank" rel="noopener noreferrer"
+                          className="inline-block px-5 py-3 bg-cyan-600 hover:bg-cyan-500 rounded-lg font-semibold">
+                          Open print page
+                        </a>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -215,27 +298,27 @@ const GenerateQR = () => {
                 <FaQrcode className="text-6xl text-cyan-500 mx-auto" />
               </div>
               <h2 className="text-2xl font-bold mb-4 bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
-                Ready to Generate QR Code
+                {accessed ? 'Document accessed' : expired ? 'QR Code Expired' : 'Ready to Generate QR Code'}
               </h2>
               <p className="text-gray-400 mb-8">
-                Click the button below to generate a secure QR code for your document
+                {accessed ? 'This QR has been used and cannot be opened again. Upload a new copy to share again.' : expired ? 'The 20-second access window has ended. Upload a new document to share again.' : 'Click the button below to generate a secure QR code for your document'}
               </p>
               <button
                 onClick={generateQRCode}
+                disabled={loading || expired || accessed}
                 className="px-8 py-4 bg-gradient-to-r from-cyan-500 to-purple-500 rounded-lg
                          hover:from-cyan-600 hover:to-purple-600 transition-all duration-300
                          flex items-center justify-center space-x-2 font-semibold mx-auto"
               >
                 <FaQrcode className="text-xl" />
-                <span>Generate QR Code</span>
+                <span>{loading ? 'Loading…' : accessed ? 'Accessed' : expired ? 'Expired' : 'Generate QR Code'}</span>
               </button>
             </div>
           )}
         </div>
       </div>
-      <Toaster />
     </div>
   );
 };
 
-export default GenerateQR;  
+export default GenerateQR;

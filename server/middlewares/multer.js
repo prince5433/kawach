@@ -8,6 +8,7 @@ const storage = new CloudinaryStorage({
     cloudinary: cloudinary,
     params: {
         folder: "uploads",
+        timeout: 30000,
         allowed_formats: ["jpg", "jpeg", "png", "pdf", "doc", "docx"],
         public_id: (req, file) => {
             return `${crypto.randomBytes(12).toString('hex')}_${file.originalname}`;
