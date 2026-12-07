@@ -1,58 +1,27 @@
-import express from 'express'
-import colors from 'colors'
-import dotenv from 'dotenv'
-import morgan from 'morgan'
-import cors from 'cors'
-import connectDb from './config/db.js'
-import authRoutes from './routes/authRoutes.js'
-import fileRoutes from './routes/fileRoutes.js'
-import printRoutes from './routes/printRoutes.js';
+import 'dotenv/config';
+import mongoose from 'mongoose';
+import connectDb from './config/db.js';
+import { createApp } from './app.js';
 
-// Log environment variables (without sensitive data)
-console.log('Environment Variables Loaded:', {
-    PORT: process.env.PORT,
-    DEV_MODE: process.env.DEV_MODE,
+// Render supplies its assigned HTTPS origin, so generated QR links work on phones.
+if (process.env.NODE_ENV === 'production' && process.env.RENDER_EXTERNAL_URL) {
+  process.env.FRONTEND_URL = process.env.RENDER_EXTERNAL_URL;
+}
+for (const key of ['MONGO_URL', 'JWT_SECRET', 'FRONTEND_URL', 'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET']) {
+  if (!process.env[key]) throw new Error('Missing required environment variable: ' + key);
+}
+
+// Accept traffic only after the database has connected.
+await connectDb();
+const server = createApp().listen(process.env.PORT || 8080, '0.0.0.0', () => {
+  console.log('Kawach server started');
 });
 
-// Rest object
-const app = express();
-
-// CORS configuration
-app.use(cors({
-    origin: true,  // Allow all origins
-    credentials: true  
-}));
-
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-app.use(express.static('public'));
-app.set('view engine', 'ejs');
-
-// configure env
-dotenv.config()
-//() es config mei es brackets mei path dena hota   hai hamare case mei root par hai thats why we are not giving path
-
-//database config 
-connectDb();
-
-//middlewares
-app.use(morgan('dev'))
-
-//routes
-app.use("/api/v1/auth", authRoutes);
-app.use("/api/v1/file", fileRoutes); // routes for file operations (upload, fetch, and QR generation)
-app.use('/api/v1/print', printRoutes);
-
-//rest api
-
-app.get("/", (req, res) => {
-  res.send({
-    message: "Welcome to Kawach API"
-  })
-})
-
-const PORT = process.env.PORT || 8080;
-
-app.listen(PORT, () => {
-  console.log(`Server Running on port ${PORT}`.bgCyan.white);
-});
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.once(signal, () => {
+    server.close(async () => {
+      await mongoose.disconnect();
+      process.exit(0);
+    });
+  });
+}

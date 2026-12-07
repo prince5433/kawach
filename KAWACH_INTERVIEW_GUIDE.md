@@ -962,3 +962,31 @@ Backend restart aur frontend refresh ke baad naya upload use karke demo karo.
 **Resume/interview safe line:** “Implemented server-enforced 20-second QR expiry and atomic single-use document retrieval, with access-status updates, cleanup retry handling, and JWT-based session restoration.”
 
 **Claims ki limit:** JWT abhi localStorage mein hai aur 2h valid hai. Single-use document retrieval physical print count control nahi hai. AES, independent cleanup worker, guaranteed zero retention aur measured 99% risk reduction abhi implemented/proven nahi hain. Owner tab close hone par automatic physical purge guarantee mat bolo.
+
+## 17. Render + Atlas Deployment — One Public URL
+
+**Setup added:** Root `render.yaml` builds React and installs the Express backend. Production Express serves `client/dist`, including direct `/print/:fileId` links. API calls use the same origin; `client/.env.production` clears the local development API address. Render's `RENDER_EXTERNAL_URL` becomes the QR frontend URL automatically. MongoDB must connect before the server starts; `/health` reports DB availability. Connection-string logging removed.
+
+**Render:** Dashboard → New → Blueprint → connect `prince5433/kawach` → select `main` and root `render.yaml`. Choose the free configuration defined in the file. If the repo is not visible, grant Render access to this repo through your GitHub account.
+
+**Secrets to enter in Render (never commit them):**
+
+| Variable | Value |
+|---|---|
+| `MONGO_URL` | Atlas Drivers connection string, with database `kawach` and a database user's encoded password |
+| `CLOUDINARY_CLOUD_NAME` | Existing server `.env` value |
+| `CLOUDINARY_API_KEY` | Existing server `.env` value |
+| `CLOUDINARY_API_SECRET` | Existing server `.env` value |
+| `JWT_SECRET` | Blueprint generates a random value automatically |
+
+`NODE_ENV=production` and Node 22 are configured. Do not add laptop-IP `FRONTEND_URL` or `VITE_BACKEND_API` to this one-origin deployment. Cloudinary credentials stay on the backend. Local `.env` files are not uploaded.
+
+**Atlas:** Use an existing/new free cluster; create a database user with read/write access to `kawach`, copy the Drivers URI, and allow the Render service's outbound IP ranges under Atlas network access. Render lists outbound addresses in service connectivity information. Also allow your own IP only if you need local access. Atlas account login and database user credentials are separate. Existing local users/documents are not automatically migrated; create a demo account on the deployed site.
+
+**Manual Render settings if not using Blueprint:** Repository root directory blank; runtime Node; build `npm ci --prefix server --legacy-peer-deps && npm ci --prefix client --include=dev && npm run build --prefix client`; start `npm start --prefix server`; health path `/health`. Supply the same environment variables and a long random `JWT_SECRET` yourself.
+
+**Verify once live:** Visit Render HTTPS homepage and `/health` → signup/login → small JPG/PNG upload → generate fresh QR → phone browser first login at the same HTTPS origin → scan/open within 20s → print button. Confirm owner sees **Document accessed** and reopening is rejected. Old localhost/IP QRs do not change.
+
+**Interview demo:** Render free web services spin down after 15 minutes without incoming traffic, so open the site before the demo and wait for it to wake up. The 20-second QR window starts only when you generate/retrieve the QR. Official references: [Render free service behavior](https://render.com/docs/free), [Render environment variables](https://render.com/docs/environment-variables), [Atlas connection setup](https://www.mongodb.com/docs/atlas/connect-to-database-deployment/).
+
+**Deployment-prep validation:** 14 frontend + 12 backend tests pass; production build passes. The deployment regression test covers homepage/login/direct QR routes and ensures missing API/assets return 404 instead of React HTML. A public deployment still needs the connected hosting accounts and Atlas/cloud environment values; local preparation is not proof the site is live.
