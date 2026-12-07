@@ -5,327 +5,241 @@
 
 ---
 
-## 0. SABSE PEHLE YE PADHO (Reality Check)
+## 0. SABSE PEHLE YE PADHO — Current Reality Check
 
-Resume me kuch claims likhe hain jo **code me abhi implement nahi hain**. Interviewer agar code kholega (GitHub link hota hai), to pakde jaoge. Isliye pehle sach jaan lo:
+> **Updated: 8 December 2026.** Ye guide current code ke hisaab se reconciled hai. Expiry aur single-use implemented hain; pending items ko neeche explicitly mark kiya hai. Latest verified checks: **16 frontend + 12 backend tests**, production build pass.
 
-| Resume / README Claim | Code me kya hai? | Status |
+| Resume / README Claim | Actual code | Status |
 |---|---|---|
-| "AES-encrypted links" | Poore repo me **AES / encryption ka koi code nahi**. QR ke andar seedha `FRONTEND_URL/print/<fileId>` hai (plain MongoDB ID). `crypto` module sirf random file-naam banane me use hua hai. | ❌ Nahi hai |
-| "60-second expiry" | Expiry **sirf frontend ka timer** hai (`GenerateQR.jsx`). Aur abhi timer **20 seconds** pe set hai (progress bar 60 se divide karta hai). Server pe koi expiry check nahi. | ⚠️ Half (client-side only, 20s) |
-| "Self-destruct / purge post-access" | Timer khatam hone pe frontend `DELETE /api/v1/file/delete/:fileId` call karta hai. Print hone ke **baad** koi delete nahi hota. Server pe koi cron / TTL index nahi. | ⚠️ Half (timer-triggered, client-side) |
-| "Zero data retention" | Tab band kar diya to file Cloudinary + DB me **rehti hai**. Also QR ki PNG image Cloudinary pe delete nahi hoti. | ❌ Nahi hai |
-| "Single-use access" | Print API kitni bhi baar hit ho sakti hai. Koi "used" flag nahi hai. | ❌ Nahi hai |
-| "Stateless JWT + secure session" | JWT login pe banta hai (2 ghante expiry), `localStorage` me save, har protected API pe verify. | ✅ Hai (par single-use nahi) |
-| "5+ document formats" | Allowed: `jpg, jpeg, png, pdf, doc, docx` + 10MB limit. | ✅ Hai |
-| "Mitigating misuse risk by 99%" | Is number ka koi calculation / test / data code me nahi hai. | ❌ Prove nahi hoga |
-| Home page: "End-to-End Encryption, military-grade" | Sirf marketing text hai (`Home.jsx`). Code me nahi. | ❌ Sirf text |
+| AES-encrypted links | QR mein normal `FRONTEND_URL/print/<fileId>` link hai. AES code nahi; `crypto` random upload names ke liye hai. | ❌ Not implemented |
+| 20-second expiry | First owner QR fetch par persistent `expiresAt`; backend deadline check karta hai. Re-fetch validity extend nahi karta. | ✅ Server-enforced |
+| Single-use access | Storage bytes fetch hone ke baad unused/unexpired QR par atomic `consumedAt` update; sirf winning request ko bytes, replay ko 410. | ✅ Once-only API retrieval |
+| Self-destruct / purge post-access | Owner page access detect ya expiry par delete API call karti hai; cloud delete confirm hone ke baad DB cleanup. | ⚠️ Owner tab/network par dependent cleanup |
+| Zero retention | Independent cleanup worker nahi; screenshots, browser/print copies aur cloud-provider retention control nahi hota. | ❌ Guarantee nahi |
+| Stateless JWT + secure session | 2h JWT, bcrypt, Bearer header, refresh/new-tab auth restoration. Token localStorage mein hai; HttpOnly cookie/refresh/revocation nahi. | ✅ Basic auth; limitations remain |
+| 5+ document formats evaluated | Six extensions configured: jpg/jpeg/png/pdf/doc/docx. JPG/JPEG same format hain; full format/rendering evaluation prove nahi hui. Print popup images ke liye hai. | ⚠️ Configured uploads ≠ all-format printing/testing |
+| 99% misuse reduction | Koi measured dataset/calculation nahi. | ❌ Unmeasured |
+| End-to-end / military-grade encryption | App-level E2EE nahi. Deployed site HTTPS use karti hai. | ❌ Marketing claim defend mat karo |
 
-### Ab kya karna hai? (2 options — dono sahi hain)
+### Resume wording jo defend ho sakti hai
 
-**Option 1 (Best): Interview se pehle resume bullets sach ke hisaab se badlo + code me chhote upgrades karo.**
-Section 10 me "Interview se pehle kya implement karo" diya hai — AES, server-side expiry, single-use ye sab chhote changes se aa sakte hain. Phir resume claim sach ho jayega.
+1. *“Built and deployed a MERN document-sharing prototype with Cloudinary uploads, QR-linked print pages, and a server-enforced 20-second access window.”*
+2. *“Implemented JWT authentication, atomic single-use document retrieval, access-status updates, session restoration, and cleanup retry handling; added 28 automated regression tests.”*
 
-**Option 2: Resume jaisa hai waisa rakho, par interview me honest raho.**
-"Ye prototype hai, aur ye wale parts abhi design level pe hain / roadmap pe hain." Section 7 me exact language diya hai.
-
-### Resume ke liye honest bullets (suggestion — code se match karte hain)
-
-1. *"Built a full-stack MERN app where users upload documents (JPG/PNG/PDF/DOC/DOCX, 10MB limit) to Cloudinary and get a QR code linking to a print page, so shop owners can print without receiving the file directly."*
-2. *"Implemented JWT-based stateless authentication (2h expiry) with bcrypt-hashed passwords, ownership-checked upload/QR/delete REST APIs, and a QR countdown that triggers automatic file deletion on expiry."*
-
-> ⚠️ Note: Ek line me bhi "AES", "zero retention", "99%" mat likho jab tak code me na ho. Ye interview ka #1 grill point banega.
+**Precise terms:** QR document ka link hai; authentication JWT se hoti hai. Once-only retrieval physical print count control nahi hai. AES, zero retention aur 99% claim remove/correct karo. Team project mein sirf apna actual contribution bolo.
 
 ---
 
 ## 1. Project Overview & Pitch
 
 ### Problem
-Tum print shop (cafe) pe document print karwane jaate ho (Aadhaar, contract, marksheet). Shopkeeper apne computer me file save kar leta hai — baad me wo copy rehti hai, misuse ya leak ho sakti hai.
+Print shop ko document ki reusable copy dene se unwanted storage/sharing ka risk hota hai.
 
 ### Kawach ka idea
-Tum file **shopkeeper ko dete hi nahi**. Tum file Kawach pe upload karte ho → ek **QR code** milta hai → shopkeeper QR scan karke **print page** kholta hai → print karta hai → timer khatam hone pe file delete ho jaati hai.
+Owner upload karta hai → QR/clickable link milta hai → logged-in recipient 20s ke andar open karta hai → backend ek baar document bytes deta hai → owner screen “Document accessed” dikhakar cleanup request karti hai. Recipient ko data milta hai, isliye copies/screenshots completely prevent karne ka claim nahi hai.
 
-### 🎤 30-Second Pitch (bol ke yaad kar lo)
-**Hinglish:** "Kawach ek MERN stack app hai jo print shops pe document privacy ki problem solve karta hai. User login karke document upload karta hai, backend ek QR code banata hai, shopkeeper QR scan karke document print karta hai. QR ke saath ek countdown chalta hai jiske khatam hone pe document automatically delete hone ki request jaati hai. Auth ke liye JWT aur password ke liye bcrypt use kiya hai, aur file storage ke liye Cloudinary."
+### 🎤 30-Second Pitch
+**Hinglish:** “Kawach ek deployed MERN document-sharing prototype hai. User document upload karke QR share karta hai. Backend 20-second expiry enforce karta hai aur atomic MongoDB update se sirf ek retrieval allow karta hai. Recipient ko reusable cloud URL ke bajaye document bytes milte hain. Owner screen access detect karke QR hide aur cleanup request karti hai. Auth JWT/bcrypt se hai; independent cleanup worker aur encrypted links future improvements hain.”
 
-**English:** "Kawach is a MERN app that reduces the risk of documents being stored on print-shop computers. A user uploads a document, the backend generates a QR code pointing to a print page, and the shop owner scans it to print. A countdown on the owner's screen triggers automatic deletion when it expires. It uses JWT for authentication, bcrypt for passwords, and Cloudinary for storage."
+**English:** “Kawach is a deployed MERN document-sharing prototype with a server-enforced 20-second QR window and atomic single-use retrieval. Authenticated recipients receive document bytes, while the owner page observes access and requests cleanup. It uses JWT, bcrypt, MongoDB and Cloudinary; it does not guarantee zero retention.”
 
 ### 🎤 2-Minute Pitch
-1. **Problem:** Print shop pe document dene se copy rehne ka risk.
-2. **Solution:** File ke bajaye ek QR code share hota hai. File cloud pe rehti hai, shopkeeper ke system pe direct nahi jaati.
-3. **How:** Upload → Cloudinary storage → MongoDB me metadata → QR generate (QR ke andar print-page ka link) → owner timer start karta hai → timer khatam = delete API call (Cloudinary + DB dono se).
-4. **Tech:** React + Vite + Tailwind frontend, Node/Express backend, MongoDB (Mongoose), JWT + bcrypt, Multer + Cloudinary, `qrcode` library.
-5. **Honest limitation + next step:** "Abhi expiry client-side timer pe based hai; next step me server-side expiry (TTL / cron), single-use token aur encrypted links add karne hain."  ← *Ye last line bolna maturity dikhata hai.*
+1. **Problem:** Reusable document copies print shops par reh sakti hain.
+2. **Flow:** Login → Cloudinary upload + MongoDB metadata → local QR data URL → first QR fetch starts persistent 20s deadline.
+3. **Access:** Recipient browser mein pehle login; backend storage bytes fetch karke unused/unexpired QR atomically consume karta hai.
+4. **UI/printing:** Owner ~750ms polling se QR/timer hide karta hai; recipient local blob copy ka image print popup kholta hai.
+5. **Cleanup/deployment:** Owner page delete request karti hai; errors par retry. Render ek HTTPS origin par React + Express serve karta hai; database Atlas mein hai.
+6. **Limit:** Browser-independent cleanup, AES/signed share capabilities aur reliable PDF/Word printing pending hain.
 
-### 🧠 Real-life Analogy
-**Hotel ka key-card:** Tum receptionist ko ghar ki asli chaabi nahi dete. Tum ek temporary key-card dete ho jo thodi der me kaam karna band kar de. Kawach me **QR = temporary key-card**, **document = ghar ki asli chaabi** (jo tumhare paas safe rehti hai).
+### 🧠 Analogy
+QR ek temporary address card hai; JWT gate par identity check hai. MongoDB `consumedAt` ticket ko used mark karta hai—JWT khud one-time ticket nahi hai.
 
 ---
 
-## 2. Architecture (Easy Diagrams)
+## 2. Architecture & Flows
 
-### 2.1 Bade Picture me — kaun kisse baat karta hai
-
-```
- ┌────────────────┐        ┌──────────────────────┐        ┌──────────────┐
- │   USER (Owner) │        │  FRONTEND (React)    │        │  BACKEND     │
- │  document wala │ ─────▶ │  Vite + Tailwind     │ ─────▶ │  Node+Express│
- └────────────────┘        │  Login/Dashboard/    │  REST  │  /api/v1/... │
-                           │  GenerateQR/Print    │  + JWT └──────┬───────┘
-                           └──────────────────────┘               │
-                                                                  │
-                          ┌───────────────────┬───────────────────┤
-                          ▼                   ▼                   ▼
-                  ┌──────────────┐    ┌───────────────┐   ┌───────────────┐
-                  │  MongoDB     │    │  Cloudinary   │   │  qrcode lib   │
-                  │ users, files │    │ asli file +   │   │ QR PNG banata │
-                  │ qrcodes      │    │ QR ki image   │   │ (server pe)   │
-                  └──────────────┘    └───────────────┘   └───────────────┘
-
- ┌────────────────┐
- │ SHOPKEEPER     │ ── QR scan ──▶ Frontend /print/<fileId> ──▶ GET /api/v1/print/<fileId>
- └────────────────┘                                              (JWT chahiye) ──▶ file URL milta hai
+### 2.1 Architecture
+```text
+Laptop/phone browser
+  └─ Render HTTPS origin: React build + Express /api/v1
+       ├─ MongoDB Atlas: users, files metadata, QR data/deadline/consumption
+       ├─ Cloudinary: original uploaded document
+       └─ qrcode library: PNG data URL, no separate QR cloud upload
 ```
 
-**Ek line me:** *React UI → Express REST APIs → MongoDB (data) + Cloudinary (files).*
+Local development mein Vite aur Express alag ports par hain. Production Express `client/dist` aur direct `/print/:fileId` routes serve karta hai.
 
-### 2.2 Flow 1 — Upload + QR banna
-
+### 2.2 Upload
+```text
+Owner JWT + multipart file
+ → Multer/Cloudinary stream (10MB limit)
+ → MongoDB File metadata save
+ → qrcode.toDataURL(print-page URL) + QR record save
+ → upload success toast → Generate QR page
 ```
-Owner login karta hai
-        │
-        ▼
-Dashboard pe file select/drag-drop
-        │
-        ▼
-POST /api/v1/file/upload   (JWT + file)
-        │
-        ├─▶ isAuthenticated middleware  → token sahi? ✔
-        ├─▶ Multer (10MB limit) + format check (jpg/png/pdf/doc/docx)
-        ├─▶ File seedha Cloudinary pe upload (folder: "uploads", random naam)
-        │
-        ▼
-MongoDB me File document save (naam, url, size, mimetype, owner, PublicId)
-        │
-        ▼
-QR banta hai:  QR ke andar = FRONTEND_URL/print/<fileId>
-        │
-        ▼
-QR ki PNG Cloudinary ("qrcodes" folder) pe upload + MongoDB me QRCode doc save
-        │
-        ▼
-Response: fileId  →  frontend /generate-qr page pe bhej deta hai
+Extra QR Cloudinary upload removed hai. Original file upload ki speed network/cloud par depend karti hai; fixed speedup percentage measured nahi.
+
+### 2.3 QR activate/display
+```text
+Owner GET /file/qrcode/:fileId
+ → ownership check
+ → expiresAt absent ho toh atomic initialization: now + 20s
+ → used/expired ho toh 410; otherwise QR data URL + printUrl + server times
+ → UI countdown + “Open print page”; repeated fetch same deadline
 ```
 
-### 2.3 Flow 2 — QR dikhana + Timer
-
+### 2.4 Recipient open/print
+```text
+Phone Chrome mein pehle login → QR scan/link open
+ → GET /print/:fileId + JWT
+ → check unused/unexpired QR + fetch original bytes (15s storage timeout)
+ → atomic findOneAndUpdate: unused + unexpired → consumedAt = now
+ → only winner receives bytes; others 410
+ → Print.jsx creates local blob URL
+ → Print Document click → image popup → window.print()
+ → afterprint → close popup + React navigation to dashboard
 ```
-GenerateQR page pe "Generate QR Code" button
-        │
-        ▼
-GET /api/v1/file/qrcode/:fileId   (JWT)
-        │   └── check: ye file isi user ki hai? (ownership)  ✔
-        ▼
-QR image ka URL milta hai → screen pe dikhta hai
-        │
-        ▼
-Frontend timer start (abhi code me 20 sec)
-        │
-        ▼
-Shopkeeper phone se QR scan  →  /print/<fileId> page khulta hai
-```
+Missing/invalid JWT par sign-in guidance aati hai. Storage fetch fail ho toh QR consume nahi hota; successful claim ke baad network delivery fail ho toh consumed state reset nahi hoti.
 
-### 2.4 Flow 3 — Print page
+### 2.5 Owner status, expiry & cleanup
+```text
+Active owner page polls GET /file/status/:fileId roughly every 750ms
+ ├─ accessed → hide QR/link/timer → “Document accessed” → DELETE request
+ └─ deadline ends → hide QR/link immediately → DELETE request
 
+DELETE /file/delete/:fileId
+ → JWT + ownership check
+ → disable QR before cloud deletion
+ → Cloudinary image/raw deletion, invalidation request
+ ├─ failure → preserve DB metadata, show retry
+ └─ success → delete QR and file metadata
 ```
-Shopkeeper /print/<fileId> kholta hai
-        │
-        ▼
-Print.jsx →  GET /api/v1/print/<fileId>   (JWT header chahiye)
-        │
-        ├── Token nahi / galat  → error → dashboard/login pe bhej deta hai
-        └── Token sahi → MongoDB se file dhoondta hai → file ka URL + naam bhejta hai
-        ▼
-"Print Document" button → naya window → image load → window.print()
-        ▼
-Print ke baad window band + dashboard pe redirect
-(NOTE: yahan se koi delete call nahi jaati)
-```
-
-### 2.5 Flow 4 — Expiry / Delete
-
-```
-Owner ki screen pe timer 0 ho gaya
-        │
-        ▼
-Frontend → DELETE /api/v1/file/delete/:fileId   (JWT)
-        │
-        ▼
-Backend:  ownership check
-        ├─▶ Cloudinary se file delete (pehle "image" try, phir "raw")
-        ├─▶ MongoDB se QRCode doc delete
-        └─▶ MongoDB se File doc delete
-        ▼
-Frontend: toast "file deleted" → dashboard
-```
-
-⚠️ **Limitation (interview me khud batao):** Ye flow tabhi chalta hai jab owner ka browser tab khula ho. Tab band / internet gaya = delete call nahi gayi = file reh jaati hai.
+Backend expiry/consumption work independently of owner polling. **Physical cleanup is still owner-browser-triggered**; closed/offline owner tab needs a future background worker.
 
 ### 2.6 Codebase Mental Map
 
-| Folder / File | Kaam (1 line) |
+| File | Kaam |
 |---|---|
-| `server/server.js` | Express app start, CORS, routes mount, DB connect |
-| `server/config/db.js` | MongoDB (Mongoose) connection |
-| `server/routes/authRoutes.js` | `/register`, `/login`, `/test` |
-| `server/routes/fileRoutes.js` | Upload, QR fetch, Delete (teeno JWT-protected) |
-| `server/routes/printRoutes.js` | Print page ke liye file info dena |
-| `server/controllers/authController.js` | Register/Login logic (bcrypt + JWT) |
-| `server/controllers/qrcodeController.js` | QR PNG generate + Cloudinary upload + DB save |
-| `server/middlewares/authMiddleware.js` | `isAuthenticated` — JWT verify karta hai |
-| `server/middlewares/multer.js` | File upload config (Cloudinary storage, formats, 10MB) |
-| `server/helper/authHelper.js` | bcrypt hash/compare |
-| `server/utils/cloudinary.js` | Cloudinary config, QR upload, file delete |
-| `server/models/` | `userModel`, `fileModel`, `qrModel` |
-| `client/src/App.jsx` | Routes: `/`, `/login`, `/signup`, `/dashboard`, `/generate-qr`, `/print/:fileId` |
-| `client/src/context/AuthContext.jsx` | Login state + token `localStorage` me |
-| `client/src/components/ProtectedRoute.jsx` | Bina login ke dashboard/generate-qr nahi khulne deta |
-| `client/src/pages/Dashboard.jsx` | Upload UI (drag & drop) |
-| `client/src/pages/GenerateQR.jsx` | QR dikhana + countdown + auto-delete trigger |
-| `client/src/pages/Print.jsx` | Print page (right-click/shortcuts block + print) |
+| `server/server.js` | Env validation, Render frontend origin, await DB, server start/shutdown |
+| `server/app.js` | CORS, API routes, /health, production static files + SPA fallback |
+| `server/config/db.js` | MongoDB connect; credential-free failure logging |
+| `server/routes/authRoutes.js` | register/login/test + safe verified /me response |
+| `server/controllers/authController.js` | bcrypt signup/login + 2h JWT |
+| `server/routes/fileRoutes.js` | Owner upload, QR fetch, status and deletion |
+| `server/routes/printRoutes.js` | Authenticated expiry check, storage fetch, atomic consumption, byte response |
+| `server/controllers/qrcodeController.js` | Local PNG data URL + QR record save |
+| `server/utils/qrExpiry.js` | First-fetch atomic 20s deadline |
+| `server/utils/documentDelivery.js` | Bounded storage download before claim |
+| `server/utils/cloudinary.js` | Cloud config/delete; legacy QR upload helper remains unused |
+| `client/src/context/AuthContext.jsx` | JWT login state + /auth/me restoration |
+| `client/src/components/ProtectedRoute.jsx` | Wait for restore, then guard dashboard/QR |
+| `client/src/main.jsx` | Same-origin production API + global toast host |
+| `client/src/pages/Dashboard.jsx` | Upload progress, duplicate guard, success/failure toast |
+| `client/src/pages/GenerateQR.jsx` | QR/link, timestamp timer, status polling + cleanup/retry |
+| `client/src/pages/Print.jsx` | Blob copy, auth/error guidance, image print popup |
+| `render.yaml` | Single-origin Render build/start/env configuration |
 
 ---
 
 ## 3. Database Schema & REST APIs
 
-### 3.1 MongoDB Collections
+### 3.1 Three Collections
 
-**1) `users`**
+| Collection | Important fields |
+|---|---|
+| `users` | name, unique email, bcrypt password hash, phone, timestamps |
+| `files` (File) | filename, Cloudinary path, mimetype, size, uploadDate, user, PublicId |
+| `qrcodes` (QRCode) | fileId, qrCode PNG data URL, fileUrl print-page URL, createdAt, expiresAt, consumedAt |
 
-| Field | Type | Note |
-|---|---|---|
-| name | String | required, trimmed |
-| email | String | required, **unique** |
-| password | String | **bcrypt hash** (10 salt rounds) |
-| phone | String | required |
-| createdAt / updatedAt | Date | Mongoose `timestamps` se auto |
-
-**2) `files`** (model name `File`)
-
-| Field | Type | Note |
-|---|---|---|
-| filename | String | original naam |
-| path | String | Cloudinary URL |
-| content | Buffer | **declared hai par use nahi hota** (dead field) |
-| mimetype | String | e.g. `image/png` |
-| size | Number | bytes |
-| uploadDate | Date | default now |
-| user | ObjectId → users | owner |
-| PublicId | String | Cloudinary ka ID (delete ke kaam aata hai) |
-
-**3) `qrcodes`** (model name `QRCode`)
-
-| Field | Type | Note |
-|---|---|---|
-| fileId | ObjectId → File | kis file ka QR |
-| qrCode | String | QR **image** ka Cloudinary URL |
-| fileUrl | String | QR ke andar wala link (print page URL) |
-| createdAt | Date | default now |
-
-> **Indexes:** Sirf `users.email` unique hai. **TTL index koi nahi hai.** (Interview me "TTL index lagaya hai" mat bolna.)
-
-**Relationship (simple):**
-```
- users (1) ────< files (many)
- files (1) ────  qrcodes (1)
-```
+- `expiresAt`: first owner QR fetch par now + 20s; later fetch reset nahi karta.
+- `consumedAt`: atomic winning retrieval par set; absent means unused.
+- `File.content` Buffer declared hai, storage ke liye use nahi hota. Print response bytes temporary backend memory mein fetch hoti hain.
+- Schema references: File.user abhi `ref: 'User'`, actual user model `'users'`; populate ref mismatch cleanup pending. Ownership queries direct IDs se chalti hain.
+- Default `_id` indexes aur user email uniqueness hain; QR fileId uniqueness/expiry indexes declared nahi. **TTL index/cleanup worker implemented nahi.**
+- Code one QR per uploaded file create karta hai; DB-level unique constraint future hardening hai.
 
 ### 3.2 REST API Table
+Base: `/api/v1`. Auth means valid Bearer JWT.
 
-Base URL: `/api/v1`
+| Method | Endpoint | Kaam | Auth | Success / main errors |
+|---|---|---|---|---|
+| POST | /auth/register | Account create | No | 201; missing/duplicate can return 200; 500 |
+| POST | /auth/login | JWT + safe login user fields | No | 200; wrong/missing credentials currently 404; 500 |
+| GET | /auth/me | Verified user restore, excludes password | Yes | 200; 401; 500 |
+| GET | /auth/test | Protected test | Yes | 200; 401 |
+| POST | /file/upload | Original upload + QR record | Yes | 200; 400 no file; 413 size; 502 cloud; 504 timeout; 500 |
+| GET | /file/qrcode/:fileId | Owner QR/link + deadline | Yes + owner | 200; 404; 410 used/expired; 500 |
+| GET | /file/status/:fileId | Owner active/accessed/expired status | Yes + owner | 200; 404; 500 |
+| DELETE | /file/delete/:fileId | Disable QR + cloud/DB cleanup | Yes + owner | 200; 404; 502 cloud failure; 500 |
+| GET | /print/:fileId | Consume active QR and return document bytes | Yes + active link | 200; 401; 404 missing file; 410; 500 fetch/processing |
 
-| Method | Endpoint | Kaam | Auth? | Success | Errors |
-|---|---|---|---|---|---|
-| POST | `/auth/register` | Naya user | ❌ | 201 | 200 + message (duplicate/missing fields), 500 |
-| POST | `/auth/login` | Login + JWT | ❌ | 200 | 404 (wrong email/password), 500 |
-| GET | `/auth/test` | Protected test route | ✅ | 200 | 401 (no token), 400 (invalid token) |
-| POST | `/file/upload` | File upload + QR banao | ✅ | 200 | 400 (no file), 401/400 (auth), 500 |
-| GET | `/file/qrcode/:fileId` | Apni file ka QR URL | ✅ | 200 | 404 (file/QR nahi mili ya apni nahi), 500 |
-| DELETE | `/file/delete/:fileId` | File + QR + DB entry delete | ✅ | 200 | 404, 500 |
-| GET | `/print/:fileId` | Print page ke liye file info | ✅ | 200 | 404 (file nahi), 500 |
+`GET /health` API prefix ke bahar hai: DB connected ho toh 200, otherwise 503. Production frontend routes API endpoints nahi hain.
 
-> Status codes thode inconsistent hain (jaise duplicate email pe 200 aur wrong password pe 404). Interview me bol sakte ho: *"Ye cleanup karna hai — duplicate pe 409, wrong password pe 401 hona chahiye."*
+### 3.3 Errors & UI
 
-### 3.3 Error Handling — kab kya hota hai
+| Case | Behavior |
+|---|---|
+| Missing/expired/invalid JWT | Backend 401; print screen sign-in instruction/button. UI legacy 400 auth failures bhi recognizes. |
+| Wrong login credentials | Current controller 404; route missing hona zaroori nahi. Response tab ka message dekho. |
+| File >10MB | Client check and server 413; upload failure toast |
+| Cloud upload reset/timeout | JSON 502/504; readable toast, file selection retry |
+| QR expired/used | Backend 410, no document bytes; old QR ko re-fetch se renew nahi kar sakte |
+| Storage download fails before claim | No consumption; print returns 500. Remaining validity ho toh a fresh attempt possible. |
+| Cloud deletion fails | QR stays disabled/consumed, DB metadata retained, owner can retry |
+| Owner closes tab | New expired/consumed API access still rejected; physical cleanup not guaranteed |
 
-| Situation | Backend | Frontend |
-|---|---|---|
-| Token nahi bheja | 401 "No token provided" | Toast error / login pe redirect |
-| Token galat / expire | 400 "Invalid token" | Toast error |
-| File nahi bheji | 400 "No file uploaded" | Toast |
-| File type allowed nahi | Cloudinary/Multer reject karta hai → 500 | "Error uploading file" toast (generic message) |
-| File > 10MB | Multer error → 500 | Generic upload error toast |
-| Delete me file kisi aur ki | 404 "not found or unauthorized" | Error toast |
-| Cloudinary delete fail | Error log, **phir bhi DB delete karta hai** | Success dikhta hai |
-| Expired link | **Alag se "expired" handling nahi** — file delete ho gayi to `/print` 404 deta hai | Toast "Error loading document" → dashboard |
+Status cleanup pending: login wrong credentials ideally 401; duplicate signup ideally 409. Current behavior ko implemented policy samajhkar defend mat karo.
 
 ---
 
 ## 4. Har Feature Kaise Kaam Karta Hai
 
-### 4.1 Signup / Login (bcrypt + JWT)
-- **Signup:** fields check → email already hai? → password ko **bcrypt** se hash (10 rounds) → DB save.
-- **Login:** email se user dhoondo → bcrypt `compare` → sahi ho to **JWT** banao.
-- **bcrypt kyu?** Password ko seedha store nahi karte. bcrypt **slow + salted** hash hai, isliye brute-force mushkil.
-- 🧠 Analogy: Password = tumhari handwriting; hash = uska **fingerprint**. Fingerprint se handwriting wapas nahi ban sakti, par match check ho sakta hai.
+### 4.1 Signup / Login
+Signup fields/email check → bcrypt hash (10 rounds) → user save. Login bcrypt compare ke baad 2h JWT deta hai. Signup abhi JWT issue/auto-login nahi karta; signup ke baad login karo. Register response mein full user including hash return hone ka gap abhi hai; /login aur /me safe selected fields dete hain.
 
-### 4.2 JWT Authentication (Stateless)
-- Login pe token banta hai jisme sirf **user ka `_id`** hota hai. Secret key `JWT_SECRET` (.env). **Expiry: 2 ghante.**
-- Frontend token ko `localStorage` me rakhta hai aur har request me `Authorization: Bearer <token>` bhejta hai.
-- Backend `isAuthenticated` middleware token verify karta hai; sahi ho to `req.user` me `_id` set karke aage jaane deta hai.
-- **Stateless matlab:** server kuch yaad nahi rakhta (koi session table nahi). Token khud proof hai.
-- 🧠 Analogy: **Cinema ticket.** Gate pe guard list nahi dekhta, bas ticket ki stamp verify karta hai.
-- **Limitations (honest):** (a) Logout sirf browser se token hata deta hai — server pe token valid rehta hai. (b) `localStorage` XSS me chori ho sakta hai. (c) JWT se "single-use" apne aap nahi aata.
+### 4.2 Stateless JWT & Session Restoration
+JWT payload user `_id` plus library timestamps hai; frontend localStorage se Bearer header bhejta hai. AuthContext startup par `/auth/me` se verified user restore karta hai; ProtectedRoute is check ka wait karta hai. Print ke baad React navigation hai, page reload nahi.
 
-### 4.3 File Upload & Formats
-- Upload `multipart/form-data` se hota hai. **Multer** request ko handle karta hai.
-- `multer-storage-cloudinary` file ko **seedha Cloudinary pe bhej deta hai** — apne server ki disk pe save nahi hoti.
-- **Allowed formats:** `jpg, jpeg, png, pdf, doc, docx` (6 extensions = images + PDF + Word).
-- **Size limit:** 10MB.
-- **File ka naam:** random 12-byte hex + original naam (taaki guess na ho / collision na ho).
-- Dhyan do: Frontend file input pe `accept` filter nahi hai — type check backend/Cloudinary pe hota hai. Aur check **extension based** hai, deep content (magic bytes) scanning nahi.
-- ⚠️ Print page `<img>` tag se file dikhata hai — isliye **images best print hoti hain**; PDF/DOC ke liye proper viewer (PDF.js ya iframe) improvement hai. (Live test karke confirm kar lena ki tumhare DOC/PDF kaise behave karte hain.)
+**Limits:** Logout client token remove karta hai; server revocation/HttpOnly cookie/refresh tokens nahi. Phone/browser ka token laptop se transfer nahi hota. JWT login stateless hai, **QR consumption stateful** hai.
 
-### 4.4 QR Code Generation
-- Library: **`qrcode`** (server side).
-- QR ke andar **kya hai?** → `FRONTEND_URL/print/<fileId>` (matlab ek normal link jisme MongoDB ID hai). **Encrypted nahi hai, token nahi hai.**
-- Error correction level **'H'** (high) — QR thoda kharab/dhundhla ho tab bhi scan ho jata hai.
-- QR PNG ko Cloudinary pe daal ke uska URL DB me store hota hai. Frontend sirf `<img src=...>` dikha deta hai.
-- 🧠 Analogy: QR = ek **address wali parchi**. Parchi par sirf pata likha hai; darwaze pe taala (JWT login) alag se hai.
+### 4.3 Upload, Progress & Formats
+Multer multipart request ko Cloudinary stream karta hai; disk storage nahi. Configured extensions jpg/jpeg/png/pdf/doc/docx, 10MB cap, random 12-byte hex + original filename. File input mein `accept` filter hai; ye security validation nahi. Deep content/malware checks aur reliable DOC/PDF handling pending hain.
 
-### 4.5 Timer / Expiry / Auto-delete
-- Timer **React ka `setInterval`** hai (`GenerateQR.jsx`), har second 1 kam.
-- 0 hone pe `DELETE /api/v1/file/delete/:fileId` call.
-- **Abhi 20 seconds hai** (comment me "1 minute" likha hai, progress bar 60 se divide hota hai). Resume me 60s likha hai → code me `20` ko `60` karo ya resume theek karo.
-- **Kyu client-side timer weak hai?** User tab band kare, internet jaye, ya DevTools se JS rok de — delete call nahi jayegi.
-- Server-side fix: Section 10.
+Axios upload progress, “Saving document…” feedback, in-flight duplicate guard aur 4-second global success/error toasts hain. Cloud upload timeout 30s, client request timeout 45s. Ye timeouts maximum successful upload speed ka promise nahi.
 
-### 4.6 Delete (Self-Destruct) — Backend kya karta hai
-1. JWT se user nikalo, file ownership check (file + user match).
-2. Cloudinary se file delete (pehle `image` type, fail ho to `raw` type — kyunki PDF/DOC alag resource type ho sakte hain).
-3. QRCode document delete.
-4. File document delete.
-- ⚠️ **Gap:** QR ki **PNG image Cloudinary pe delete nahi hoti** (sirf file delete hoti hai). Ye ek chhota "orphan" leak hai.
+**Formats ko sahi bolo:** Six extensions, JPG/JPEG same format. Current print popup `img` use karta hai—JPG/PNG demo use karo. PDF/DOC/DOCX all-format printing/evaluation claim mat karo.
 
-### 4.7 Print Page ki "Protection"
-- Right-click, text-select, drag, aur kuch shortcuts (Ctrl+S/P/C, F12, DevTools) **block** kiye hain (JavaScript event listeners se).
-- **Honest baat:** Ye sirf **deterrent** hai, security nahi. Browser ka "View Source", Network tab, ya screenshot se bypass ho jata hai. Interview me bolo: *"Ye UX-level deterrent hai, real security server-side honi chahiye."*
-- Page pe likha hai "one-time print access" — ye sirf **text hai**, enforced nahi.
+### 4.4 QR Generation & Link
+`qrcode.toDataURL` PNG ko DB mein store karta hai; separate QR cloud upload nahi. QR error correction H hai. QR plain `FRONTEND_URL/print/<fileId>` encodes karta hai, AES/signed share token nahi. UI same URL ka **Open print page** button bhi dikhati hai; consumption/expiry par dono hide hote hain.
 
-### 4.8 Frontend Route Protection
-- `ProtectedRoute`: agar `user` (React state) nahi hai to `/login` pe bhej do.
-- Note: `user` sirf memory me hai. Page refresh = state reset = dobara login. (Token localStorage me hai par app start pe usse restore nahi karte — improvement.)
+### 4.5 Persistent Expiry & Single-use
+First QR fetch par conditional atomic update `expiresAt = now + 20s` set karta hai. Backend QR/print routes expiry enforce karte hain; frontend timestamp se remaining time dikhata hai.
+
+Print API original bytes fetch karne ke baad atomic query lagati hai:
+
+```javascript
+QRModel.findOneAndUpdate(
+  { _id: activeQR._id, expiresAt: { $gt: new Date() },
+    consumedAt: { $exists: false } },
+  { $set: { consumedAt: new Date() } },
+  { new: true }
+);
+```
+
+Only winner receives bytes; others 410. Owner status polling ~750ms par “Document accessed” dikhakar QR/timer hide karti hai. Network delay UI sync ko delay kar sakta hai, backend enforcement ko nahi.
+
+### 4.6 Cleanup / Self-destruct Scope
+Owner page access detection **ya** expiry par deletion request karti hai. Backend ownership verify → QR disable → image/raw cloud deletion → success par QR + File records remove. Failure par metadata retained + retry. Already absent cloud asset idempotently handled hai.
+
+Original file Cloudinary mein hai; new QR image DB mein hai, cloud QR orphan create nahi hota. Legacy QR cloud images ka migration/cleanup automatic nahi. Owner tab closed/offline ho toh independent cloud purge worker abhi nahi.
+
+### 4.7 Print Page Protection
+Print endpoint bytes return karta hai; recipient `Blob` URL se loaded copy print karta hai. New/replayed retrieval blocked; loaded data ko once-only physical print tak restrict nahi kar sakte. Blob URL page unmount par revoke hota hai. Popup blocked ho toh copy retained, allow popups karke retry possible. `afterprint` dialog close event hai, physical printing ka proof nahi.
+
+Right-click/select/shortcut blocking sirf deterrent hai; screenshot/save prevention guarantee nahi. Cloud origin asset abhi private/authenticated storage mein migrate nahi hua; owner upload response mein original URL milta hai.
+
+### 4.8 Frontend/Backend Access
+Dashboard/QR owner pages ProtectedRoute se guarded hain. Print screen backend JWT failure ko clear sign-in message deti hai. QR fetch/status/delete ownership check karte hain. Recipient print ke liye **valid JWT + active fileId link** chahiye; dedicated recipient-bound signed capability nahi. Stronger link authorization future hardening hai.
 
 ---
 
@@ -364,12 +278,12 @@ Base URL: `/api/v1`
 |---|---|
 | **Cloudinary (chosen)** | Setup easy, free tier, upload + delete API simple, URL milta hai |
 | Server ki local disk | Server restart / deploy pe file kho sakti hai; scale nahi hota |
-| MongoDB me Buffer (GridFS) | DB heavy ho jata hai; files ke liye bana nahi |
+| MongoDB Buffer / GridFS | GridFS valid file-storage option hai; managed Cloudinary upload/delete integration prototype mein convenient thi |
 | AWS S3 | Production me best (private bucket + presigned URL + lifecycle rules), par setup complex. **Hum future me S3 pe jaa sakte hain.** |
 
 🎤 *"Prototype ke liye Cloudinary quick tha. Production me S3 + presigned URLs better rahenge."*
 
-**JWT vs Session/Cookie**
+**JWT vs server-side session (cookie transport alag concept hai)**
 
 | | JWT (chosen) | Session |
 |---|---|---|
@@ -405,345 +319,334 @@ Base URL: `/api/v1`
 
 ## 6. Deployment, Config, Testing
 
-### 6.1 Environment Variables (README + code se)
+### 6.1 Current Deployment
+Demo URL: **https://kawach-bnpf.onrender.com**. User ne deployed phone scan/open flow working confirm kiya hai; physical printer/load-test result claim nahi.
 
-| Variable | Kaam |
+Render par frontend + Express **same HTTPS origin**; Atlas DB aur Cloudinary original storage. `render.yaml` build/start settings aur `.node-version` Node 22 configure karte hain. Express `client/dist` + direct QR routes serve karta hai; unknown API URLs JSON 404 return karte hain.
+
+| Variable/config | Meaning |
 |---|---|
-| `PORT`, `DEV_MODE` | Server config |
-| `MONGO_URL` | MongoDB connection string |
-| `JWT_SECRET` | Token sign/verify |
-| `CLOUDINARY_CLOUD_NAME / API_KEY / API_SECRET` | Cloudinary access |
-| `FRONTEND_URL` | QR ke andar link banane ke liye |
-| `VITE_BACKEND_API` (client) | Axios base URL |
+| PORT | Host-provided HTTP port; app binds 0.0.0.0 |
+| NODE_ENV=production | Express built frontend serve kare |
+| MONGO_URL | Atlas Drivers URI; credentials and network access correct hon |
+| JWT_SECRET | Sign/verify; Blueprint generates random value |
+| CLOUDINARY_CLOUD_NAME / CLOUDINARY_API_KEY / CLOUDINARY_API_SECRET | Backend-only upload/delete credentials |
+| FRONTEND_URL | Local QR/frontend origin; Render production RENDER_EXTERNAL_URL se auto set |
+| VITE_BACKEND_API | Local API URL; production blank means same origin |
 
-- `.env` file `.gitignore` me hai ✅ (secrets repo me nahi jaate).
-- **Deployment:** Repo me koi deployment config (Vercel/Render/Docker) **nahi hai**. README me sirf local setup hai. Agar tumne deploy kiya hai to jahan kiya wo batao; nahi kiya to bolo *"Local + cloud services (Atlas/Cloudinary) pe test kiya, deployment next step hai."* Jo platform use nahi kiya uska naam mat lena.
-- **CORS:** abhi `origin: true` (sab allow). Production me sirf frontend domain allow karna chahiye.
-- **HTTPS:** Code me nahi — hosting platform (Vercel/Render) handle karta hai. Bina HTTPS ke JWT sniff ho sakta hai.
+Local `.env` ignored hain; tracked `client/.env.production` contains only blank API base. Atlas URI field mein **sirf URI**, repeated `MONGO_URL=` assignment/quotes mat paste karo. DB connection failure par app start nahi hoti; URI credentials log nahi hote. CORS configured frontend origin use karta hai; HTTPS Render terminate karta hai.
 
-### 6.2 Testing — Repo me automated tests nahi hain
-Honest answer: *"Maine manual testing + Postman se APIs verify ki. Automated tests (Jest + Supertest) add karna roadmap pe hai."*
+Render free service inactivity ke baad sleep kar sakti hai—demo se pehle site open karke ready rakho. Setup/troubleshooting Section 17 mein hai.
 
-**Manual Testing Checklist (ye tum actually karke dekh lo):**
+### 6.2 Actual Verification
+Latest run: **16 frontend + 12 backend tests pass (28 total)**; production build pass.
 
-| # | Test | Expected |
-|---|---|---|
-| 1 | Bina token ke `/file/upload` hit karo | 401 |
-| 2 | Galat/expired token se hit karo | 400 |
-| 3 | Har format upload karo (jpg, png, pdf, doc, docx) | Upload ho, DB me entry |
-| 4 | `.exe` ya `.txt` upload karo | Reject |
-| 5 | 10MB+ file upload | Reject |
-| 6 | QR scan → print page khule | File info aaye |
-| 7 | Timer 0 hone do | File Cloudinary + DB dono se delete |
-| 8 | Delete ke baad `/print/<id>` hit karo | 404 |
-| 9 | User B ke token se User A ki file ka `qrcode`/`delete` | 404 |
-| 10 | Timer chalte time tab band karo | File **reh jaati hai** (known gap) |
+| Suite | Covered examples |
+|---|---|
+| Frontend: Vitest + Testing Library + jsdom | QR deadline/background tab, access detection/hide, failed cleanup retry, duplicate upload guard, session restore, print popup/navigation, replay + phone-login messages |
+| Backend: node:test + HTTP fetch | Local QR generation, deadline preservation, API expiry/replay, 8 concurrent requests/one byte response, failed storage fetch without consumption, owner status, /me, production deep routes |
+
+Backend DB/cloud operations mocked hain; live multi-instance race/load test nahi hua. Live tiny diagnostic PNG upload ~3.3s thi aur delete confirm hua—full-app performance benchmark nahi. Postman/all-format tests run hone ka unsupported claim mat karo.
+
+```powershell
+# client folder
+npm test
+npm run build
+# server folder
+npm test
+```
+
+### 6.3 Interview Demo Checklist
+1. Phone Chrome mein deployed HTTPS origin par **pehle login**; login token laptop se transfer nahi hota.
+2. Laptop par small JPG/PNG upload; success toast/progress dekho.
+3. Generate QR; 20s ke andar scan ya Open print page click.
+4. Owner screen “Document accessed” + QR/timer disappearance dekho.
+5. Recipient Print Document; popups allow; dialog scanned device par khulega.
+6. Link dobara open karke 410/unavailable behavior dekho; loaded page refresh mat karo before printing.
+7. Separate fresh upload par unopened QR expire hone do; cleanup success DB/cloud se verify karo.
+8. Failure cases (wrong-owner/oversize/cloud/network) ko manual-check checklist samjho, all completed tests mat bolo.
 
 ---
 
 ## 7. Resume Points — Defense Guide
 
 ### Bullet 1
-> *"Built a secure full-stack MERN web application featuring QR-based authentication and AES-encrypted links with a 60-second expiry, and implemented an automated self-destruct mechanism via RESTful APIs to purge files post-access, achieving zero data retention."*
+Original claim: *“Built a secure full-stack MERN web application featuring QR-based authentication and AES-encrypted links with a 20-second expiry, and implemented an automated self-destruct mechanism via RESTful APIs to purge files post-access, achieving zero data retention.”*
 
-| Keyword | Code me kya hai | Safe jawab |
-|---|---|---|
-| **MERN full-stack** | ✅ React + Express + Mongo + Node | Confidently bolo |
-| **QR-based "authentication"** | QR sirf ek **link** hai. Auth JWT login se hoti hai | "QR document access ka link deta hai; authentication JWT se hoti hai" |
-| **AES-encrypted links** | ❌ Nahi hai | "Current version me link plain ID wala hai. AES-GCM encrypted/signed token design kiya hai/next step hai" (sach tabhi bolo jab code me add na kiya ho) |
-| **60-second expiry** | ⚠️ Client timer, 20s | "Countdown UI me hai jo expiry pe delete trigger karta hai; server-side enforcement next step hai" |
-| **Self-destruct via REST APIs** | ✅ `DELETE /file/delete/:id` (timer-triggered) | "Haan, ownership-checked delete API hai jo Cloudinary + DB dono clean karti hai" |
-| **Purge post-access** | ⚠️ Print ke baad delete nahi, timer pe hota hai | "Delete timer se trigger hota hai, print event se nahi" |
-| **Zero data retention** | ❌ Claim bahut bada hai | Niche dekho |
-
-**"Zero data retention really possible hai?" — Calm answer:**
-> "Absolute zero guarantee nahi hota — print karne ke baad shopkeeper screenshot le sakta hai, browser cache me image reh sakti hai, aur Cloudinary ke backups/CDN cache me thodi der copy ho sakti hai. Kawach ka goal **shopkeeper ke system pe permanent copy rakhne ka risk kam karna** hai, aur humne cloud copy ko time ke baad delete karne ka mechanism banaya hai. Resume me 'zero retention' ko main 'minimal retention' samajhta hoon." ← *Ye jawab maturity dikhata hai.*
+| Keyword | Actual implementation / safe answer |
+|---|---|
+| MERN | React, Express, MongoDB, Node; Render + Atlas deployment |
+| QR authentication | QR link deta hai; JWT identity verify karta hai |
+| AES links | Not implemented; QR plain fileId-based URL hai |
+| 20s expiry | Implemented in DB + backend checks, starts on first QR retrieval; older 60s wording correct karo |
+| Post-access self-destruct | Owner observes access and requests cloud/DB deletion; independent worker missing |
+| Zero retention | Cannot guarantee browser/cloud/provider deletion; remove absolute claim |
 
 ### Bullet 2
-> *"Hardened single-use access with stateless JWT authentication and secure session management, evaluating 5+ document formats and mitigating data misuse risks by 99%."*
+Original claim: *“Hardened single-use access with stateless JWT authentication and secure session management, evaluating 5+ document formats and mitigating data misuse risks by 99%.”*
 
-| Keyword | Code me kya hai | Safe jawab |
-|---|---|---|
-| **Stateless JWT** | ✅ | Confidently |
-| **Secure session management** | ⚠️ 2h expiry, bearer header; par localStorage + no revoke | "Short expiry hai; refresh token, httpOnly cookie, revoke list next step" |
-| **Single-use access** | ❌ Nahi hai | Niche dekho |
-| **5+ document formats** | ✅ jpg/jpeg/png/pdf/doc/docx | "Haan, 6 extensions allow hain" |
-| **"99% mitigation"** | ❌ Koi calculation nahi | Niche dekho |
+| Keyword | Actual implementation / safe answer |
+|---|---|
+| Stateless JWT | 2h login token, bcrypt, Bearer verification |
+| Single-use | MongoDB atomic consumedAt update; JWT alone does not implement it |
+| Secure session | Verified startup restoration; localStorage XSS + no-revocation limitations remain |
+| Formats evaluated | Six allowed extensions; JPG/JPEG aliases, image print popup only. Full format test evidence absent |
+| 99% risk reduction | No measured data; remove percentage |
 
-**"Stateless JWT me single-use kaise enforce kiya?"** — Honest + smart answer:
-> "Pure stateless JWT me single-use enforce **nahi** hota, kyunki server ko pata hi nahi hota ki token pehle use hua ya nahi. Iske liye ek chhoti state chahiye — DB me `used` flag ya Redis me token ID. Meri current implementation me ye atomic check abhi nahi hai; plan ye hai ki `findOneAndUpdate({used:false}, {used:true})` se atomic invalidation karun."
+**“Stateless JWT mein single-use kaise?”**
+> “Authentication stateless hai. Per-document single-use state MongoDB mein expiresAt aur consumedAt se rakhi hai. Storage fetch ke baad atomic unused/unexpired check-update sirf ek response ko bytes dene deta hai.”
 
-**"99% risk mitigation kaise calculate kiya?"** — Honest answer:
-> "Ye precise measurement nahi tha — ye ek qualitative estimate tha ki file shopkeeper ke system pe store hone ka risk kam hota hai. Iska formal testing ya data nahi hai, isliye main ise resume se hata ke 'reduced' likhna prefer karunga."
-> ⚠️ **Strong recommendation: resume se "99%" hata do.** Number defend karne ka koi tareeka nahi, aur interviewer turant poochega.
+**“Zero retention / 99%?”**
+> “Neither is a verified guarantee. We restrict new retrieval and request cleanup; once the browser has content, copies/screenshots/print spoolers remain outside server control. I use ‘reduced repeated-access risk’ without a percentage.”
 
----
-
-## 8. Technical Challenges (STAR — jo is project me realistic hain)
-
-> ⚠️ Inme se wahi challenge bolo jo tumne **actually face kiya**. Ye code ke signals pe based hain, agar kisi pe tumhe yaad nahi to mat bolo.
-
-### Challenge 1 — Files ko server pe store kiye bina upload karna
-- **Situation/Task:** User ka document apne server ki disk pe rakhna privacy aur deployment dono me problem tha.
-- **Initial approach:** Multer ki default disk storage.
-- **Problem:** Server restart/deploy pe file kho sakti hai, aur file hamare server pe rehti hai.
-- **Solution:** `multer-storage-cloudinary` use kiya — file seedha Cloudinary pe stream hoti hai (`middlewares/multer.js`). Random public_id se naam guess-proof banaya.
-- **Seekha:** Storage ko app server se alag rakhna chahiye (stateless backend).
-
-### Challenge 2 — Cloudinary se file delete karna (image vs raw)
-- **Problem:** PDF/DOC `image` type nahi hote — `destroy()` default me image maanta hai, to delete fail ho sakta tha.
-- **Solution:** `deleteFileFromCloudinary` (`utils/cloudinary.js`) pehle image try karta hai, fail ho to `resource_type: "raw"` se retry. Cloudinary fail bhi ho to DB cleanup nahi rukta.
-- **Seekha:** Third-party API ke resource types samajhna zaroori hai; failure handling (fallback) design karni padti hai.
-
-### Challenge 3 — QR ko file se link karna aur ownership secure karna
-- **Problem:** Koi bhi dusre user ki file ka QR/delete na kar paaye.
-- **Solution:** `fileRoutes.js` me har query `{ _id: fileId, user: req.user._id }` se hoti hai (QR fetch + delete me).
-- **Gap jo baad me mila:** `printRoutes.js` me ownership check nahi hai — koi bhi logged-in user fileId pe file info le sakta hai.
-- **Seekha:** Har route pe authorization socho, sirf authentication nahi (IDOR risk).
-
-### Challenge 4 — Auto-expiry kahan chalayein?
-- **Initial approach:** Frontend timer se delete call.
-- **Problem:** Tab band = delete nahi. Timer value aur UI (20s vs 60s) inconsistent.
-- **Solution (current):** Timer cleanup `useEffect` ke saath, `timerActive` flag se multiple delete calls roke.
-- **Honest next step:** Server-side expiry (TTL / cron) jo browser pe depend na kare.
-- **Seekha:** Security rules **server pe** enforce karo, client pe nahi.
-
-### Challenge 5 — Auth state & protected routes
-- **Problem:** Login ke baad dashboard pe jana, aur bina login ke rokna.
-- **Solution:** `AuthContext` + `ProtectedRoute` + token `localStorage` me, har request me Bearer header.
-- **Gap:** Refresh pe `user` state reset hota hai (token se rehydrate nahi karte).
-- **Seekha:** Token persistence aur UI auth-state ko sync rakhna padta hai.
-
-### Challenge 6 — Print page ko "safe" banana
-- **Problem:** Shopkeeper file download/copy na kare.
-- **Solution:** Right-click, select, shortcuts block + print ke baad redirect (`Print.jsx`).
-- **Learning:** Client-side blocking real security nahi hai — ye sirf deterrent hai. Real protection ke liye server-controlled, short-lived access chahiye.
+Use Section 0 ke corrected resume bullets. Apni actual contribution aur jo tests run hue hain wahi bolo; unimplemented AES ko past work mat bolo.
 
 ---
 
-## 9. Edge Cases & "Grill" Scenarios
+## 8. Technical Challenges — Code-Based Examples
 
-### 9.1 Race Condition — 2 log ek saath QR open karein
-- **Abhi:** Dono ko file info mil jayegi. Koi "used" flag/lock nahi hai.
-- **Fix:** MongoDB me atomic update — `findOneAndUpdate({_id, used:false}, {used:true})`. Jo pehle aaya wo jeetega, doosre ko 410/403.
-- 🧠 Analogy: Last cinema ticket — counter pe ek hi banda ticket le sakta hai, system "sold" mark karta hai.
+> Sirf woh challenge apna experience bolo jo tumne actually work kiya. Neeche current design ke explainable tradeoffs hain, invented project history nahi.
 
-### 9.2 Replay Attack — JWT ya URL copy karke dobara use
-- **Abhi:** Print URL me sirf `fileId` hai, aur JWT 2h valid hai. Dono replay ho sakte hain.
-- **Fix:** One-time print token (random, DB me, expiry ke saath, use ke baad invalid) + short-lived JWT + HTTPS.
+### Challenge 1 — Upload delay
+Original plus QR image ke two cloud uploads sequential the. QR ko local data URL + DB record banakar second remote operation remove ki. In-flight upload guard, progress aur JSON network errors added. Fixed upload latency guarantee nahi.
 
-### 9.3 Server crash / network drop
-- **Abhi:** Agar timer chalte tab band hua / server restart hua → file orphan rahegi (Cloudinary + DB me).
-- **Fix:** Server-side `expiresAt` + background cleanup job (cron / TTL) jo expired files ko Cloudinary se bhi delete kare. Cloudinary delete ke fail hone pe retry queue.
+### Challenge 2 — Cloud cleanup
+Image/raw deletion fallback aur invalidation request use ki. Failure ko success bolne ke bajaye retry metadata preserve hoti hai. Access disable karna aur physical cloud deletion alag operations hain.
+
+### Challenge 3 — Concurrent/repeated document opens
+Read-then-mark unsafe hota. Backend storage bytes fetch karke atomic unused/unexpired QR claim karta hai. Tests mein 8 simultaneous HTTP requests mein 1 byte response, others 410. DB/cloud mocked; cross-instance live test pending.
+
+### Challenge 4 — QR visible after expiry
+UI cloud deletion ka wait karti thi. Ab timestamp deadline par QR hide first, cleanup async; backend expiry persistent hai. Background-tab recheck + cleanup failure UI/retry added.
+
+### Challenge 5 — Apparent logout after print
+Popup full reload se React user state lost thi. React navigate + /auth/me restoration + ProtectedRoute loading gate add kiya. Phone ka separate login necessary; JWT has 2h expiry.
+
+### Challenge 6 — Loaded content vs consumed link
+Recipient temporary blob copy retain karta hai, isliye QR consume aur cloud cleanup ke baad image print possible hai. Popup blocked ho toh page retained. New retrieval single-use hai; physical printing/screenshots restrict karna guaranteed nahi.
+
+---
+
+## 9. Edge Cases & Grill Scenarios
+
+### 9.1 Two requests at once
+Dono storage fetch kar sakte hain; MongoDB atomic claim sirf ek ko bytes return karne deta hai. Loser 410. Code normally one QR per upload create karta hai; DB-level QR fileId unique constraint hardening pending.
+
+### 9.2 Replay: JWT vs document link
+Login JWT 2h tak reusable hai. Consumed/expired document link se fresh API retrieval reject hoti hai. Existing loaded blob/previously obtained original cloud URL JWT consumption se erase nahi hote.
+
+### 9.3 Storage failure / crash / dropped connection
+- Storage read claim se pehle fail: no consumption; remaining validity mein a new attempt possible.
+- Claim ho gaya, recipient response lost: consumed state retained; new upload needed.
+- Server restart: MongoDB deadline/consumed state survive; exact cloud cleanup needs worker.
+- Owner tab closed/offline: cleanup request may never run; API expiry still applies.
 
 ### 9.4 Client-side risks
-- Screenshot, phone camera, browser cache, "Save as" — **kisi ko roka nahi ja sakta**. Bolo: *"Digital content ko 100% rokna impossible hai (analog hole). Hum risk kam karte hain, khatam nahi."*
-- Mitigation: watermark (shop name + time), `Cache-Control: no-store`, view-only streaming.
+Screenshot, browser save/cache, printing/spooler copies possible. no-store headers aur blob URL revocation data already received ko securely erase nahi karte. Right-click/shortcut blocking security boundary nahi hai.
 
-### 9.5 Scalability — 10,000 concurrent users
-Sabse pehle kya toot'ega (order me):
-1. **Frontend timer pe depend** — load se free hai par reliability weak.
-2. **Cloudinary upload/delete API rate limits** — queue lagao.
-3. **MongoDB queries** — `fileId`, `user` pe index nahi (sirf `_id` default) → `user` pe index.
-4. **Single Node instance** — horizontal scaling + load balancer.
-5. **Stateless JWT** is helpful — kisi bhi server pe verify ho jata hai ✅.
+### 9.5 Scalability
+10,000-user bottleneck measured nahi. Measure first: cloud API latency/rate limits, backend memory (up to10MB storage buffer/request), Mongo indexes, active-owner status polling (~750ms), single Node instance. Future: streaming/private storage, cleanup queue, useful indexes, rate limiting, horizontal scaling. JWT verification can be distributed; cleanup reliability remains separate.
 
 ---
 
-## 10. Future Improvements & Interview se Pehle Kya Implement Karo
+## 10. Future Improvements — Remaining Work Only
 
-### 10.1 Production Roadmap
-
-| Area | Abhi ka gap | Upgrade |
+### 10.1 Roadmap
+| Area | Current implementation | Remaining improvement |
 |---|---|---|
-| Server-side expiry | Sirf client timer | `expiresAt` field + MongoDB TTL index / cron job |
-| Single-use | Koi flag nahi | `used` flag + atomic `findOneAndUpdate` (ya Redis) |
-| Encrypted links | Plain `fileId` | AES-256-GCM encrypted/signed token ya random one-time token |
-| Print authorization | Ownership check nahi | Token-based access + ownership/token validation |
-| Orphan cleanup | QR PNG + tab-close files | Cron job + QR delete bhi |
-| Rate limiting | Nahi | `express-rate-limit` (login + print) |
-| Security headers | Nahi | `helmet`, strict CORS |
-| Token storage | `localStorage` | httpOnly cookie + refresh token |
-| Private files | Public Cloudinary URL | Cloudinary private/authenticated delivery ya S3 presigned URLs |
-| Large files | 10MB cap | Streaming + presigned upload |
-| Tests | Nahi | Jest + Supertest + CI |
+| Expiry | DB expiresAt + API checks implemented | Cleanup worker with restart recovery/retries |
+| Single-use | Atomic consumedAt claim implemented | DB-level unique QR/file constraint, real Mongo/multi-instance tests |
+| Share authorization | JWT + active fileId link | Signed/random recipient-scoped capability; AES if justified |
+| Orphan cleanup | Owner-triggered delete/retry | Independent worker; upload failure compensation; legacy cloud QR cleanup |
+| Storage | Original cloud asset, bytes proxied to recipient | Private/authenticated delivery, lifecycle policy, streaming |
+| Session | LocalStorage JWT + /me restore | HttpOnly cookie design, CSRF defense, refresh/revocation, rate limiting |
+| Formats | Six extensions configured, image print popup | Content/malware validation, PDF/Word viewer/conversion, format fixtures |
+| Testing | 28 automated regression tests | CI, real DB/cloud integration, mobile browser and load tests |
+| Headers/errors | Frontend-origin CORS, JSON upload errors | Security headers; consistent login/signup errors; registration hash exclusion |
 
-### 10.2 ⭐ Interview se pehle (1–2 din me) ye 5 chhote changes kar lo — resume claims sach ho jayenge
-1. **Timer 20 → 60** (`GenerateQR.jsx`, `useState(20)` aur `setTimeLeft(20)` dono jagah).
-2. **Server-side expiry:** File model me `expiresAt` add karo; `/print/:fileId` pe check karo, expire ho to 410 bhejo. (Optionally TTL index.)
-3. **Single-use:** File/QR model me `used: false`; print API me atomic update; dobara hit pe 403/410.
-4. **AES (genuinely):** `fileId` ko AES-256-GCM se encrypt karke QR me daalo; print route pe decrypt. Key `.env` me (`AES_SECRET`).
-5. **Print ke baad delete:** Print complete hone pe delete API call karo.
+### 10.2 Interview se pehle kya practice karo
+Fresh JPG/PNG upload, visible toast, pre-logged-in phone scan, QR consumed message, print dialog, replay rejection, unopened 20s expiry. Server expiry/single-use ko “future plan” mat bolo—they are implemented. AES, zero retention aur measured percentage ko implemented mat bolo. Sirf resume match karne ke liye timer 60s mat badlo; actual window 20s hai.
 
-Phir resume claims (60s, AES, single-use) **sach ho jayenge** aur tum kisi bhi cross-question ke liye ready ho.
-
-### 10.3 Code ki chhoti galtiyan (interviewer ko mile to pehle khud bata do)
-| Issue | Kyun problem |
-|---|---|
-| Register response me poora `user` (hashed password ke saath) wapas jaata hai | Hash bhi leak nahi hona chahiye |
-| `db.js` me `MONGO_URL` console me print hota hai | Secret logs me aa jata hai |
-| `cors({origin: true})` | Har website API call kar sakti hai |
-| `FileModel.content` Buffer unused | Dead field |
-| `jsqr`, `qrcode.react` installed par unused | Cleanup |
-| `crypto` aur `path` npm packages server me dependency me | Node ke built-in hain, npm package ki zarurat nahi |
-| Home page pe "End-to-End Encryption / military-grade" | Code me nahi hai — text hata do ya feature banao |
+### 10.3 Small gaps still in code
+- Register response full user/hash return karti hai; login/me safe fields use karte hain.
+- Signup JWT/auto-login nahi; login after signup. Signup toast library react-toastify hai, global host react-hot-toast ka; signup notification wiring cleanup pending.
+- File.user model ref mismatch; File.content unused; QR fileId unique constraint absent.
+- jsqr/qrcode.react and npm crypto/path packages unused/unnecessary cleanup.
+- Home page E2EE/military-grade text and unmeasured stats actual guarantees nahi.
+- Main DB URI secret log removed; all log paths ka complete security audit claim nahi.
+- Login wrong credentials 404 and generic frontend toast remain; user ko Response tab check karna pad sakta hai.
 
 ---
 
 ## 11. Top 30 Interview Questions + Easy Answers
 
-### Category A — Basic, Architecture, DB, API (8)
-
+### Category A — Architecture, DB, API
 **Q1. Kawach kya hai?**
-Print shops pe document privacy ke liye MERN app. File cloud pe rehti hai, shopkeeper ko QR milta hai, QR scan karke print karta hai, aur timer pe file delete hoti hai.
 
-**Q2. Ye problem kyu choose ki?**
-Real life problem hai — hum sab ne Aadhaar/marksheet print karwaye hain aur pata nahi hota ki copy delete hui ya nahi.
+Print-shop document-sharing prototype with 20s QR window, JWT login and atomic once-only retrieval.
 
-**Q3. Architecture samjhao.**
-React frontend → Express REST APIs (`/api/v1`) → MongoDB (users/files/qrcodes) + Cloudinary (files + QR image). JWT middleware protected routes ko guard karta hai.
+**Q2. Problem kyu choose ki?**
+
+Reusable document copies ki unwanted retention reduce karne ka use case; exact personal motivation apna actual bolo.
+
+**Q3. Architecture?**
+
+React + Express same Render HTTPS origin → MongoDB Atlas metadata/QR state + Cloudinary original file. Backend recipient ko bytes deta hai.
 
 **Q4. MongoDB kyu?**
-Simple, flexible schema, JSON-friendly, MERN me natural. Relations simple the (user → files → qr), to SQL ki zarurat nahi padi.
 
-**Q5. Kitni collections hain aur kya?**
-3 — `users`, `files`, `qrcodes`. `files.user` owner ko refer karta hai, `qrcodes.fileId` file ko.
+Simple metadata/JSON model aur single-document atomic updates convenient; SQL bhi suitable alternative ho sakta hai.
 
-**Q6. Main APIs kaun si hain?**
-`/auth/register`, `/auth/login`, `/file/upload`, `/file/qrcode/:id`, `/file/delete/:id`, `/print/:id`.
+**Q5. Collections?**
 
-**Q7. File server pe store hoti hai?**
-Nahi. Multer + Cloudinary storage se seedha Cloudinary pe jaati hai. MongoDB me sirf metadata (URL, naam, size, owner) hota hai.
+users, files, qrcodes. QR contains expiresAt/consumedAt; PNG data URL bhi DB mein hai.
 
-**Q8. Frontend me protected routes kaise bane?**
-`ProtectedRoute` component — `user` state nahi hai to `/login` redirect. Backend pe bhi alag se JWT middleware hai (frontend guard sirf UX hai, asli security backend me hai).
+**Q6. Main APIs?**
 
-### Category B — Security, Encryption, Auth (8)
+auth/register, auth/login, auth/me, file/upload, file/qrcode/:id, file/status/:id, file/delete/:id, print/:id.
 
-**Q9. Password kaise secure kiya?**
-bcrypt, 10 salt rounds. Plaintext kabhi store nahi hota.
+**Q7. File disk par store hoti hai?**
 
-**Q10. JWT kya hota hai, kaise use kiya?**
-Signed token jisme user `_id` hai, secret se sign hota hai, 2h expiry. Frontend `localStorage` me rakhta hai, har request me Bearer header, middleware verify karta hai.
+Upload Cloudinary stream hota hai, DB metadata. Print retrieval backend memory mein original bytes buffer karta hai; local disk copy nahi.
 
-**Q11. Stateless ka matlab?**
-Server session yaad nahi rakhta. Token khud proof hai, to kisi bhi server instance pe verify ho jata hai — scale easy.
+**Q8. Protected routes?**
 
-**Q12. JWT ke nuksan?**
-Instant revoke mushkil, localStorage me XSS risk. Improvement: short expiry + refresh token + httpOnly cookie.
+React restore/loading guard UX deta hai. Backend JWT, owner management checks, active QR deadline and atomic consumption enforce karta hai.
 
-**Q13. Kya aapne AES use kiya?**
-*(Agar nahi kiya)* "Current implementation me nahi — QR me plain print-page link hai. Design ye hai ki fileId ko AES-256-GCM se encrypt/sign karke token banaun; GCM isliye kyunki wo encryption ke saath tamper detection bhi deta hai."
+### Category B — Security & Auth
+**Q9. Password protection?**
 
-**Q14. QR ke andar kya hai?**
-`FRONTEND_URL/print/<fileId>` — ek normal URL. Access ke liye shopkeeper ko JWT login bhi chahiye.
+bcrypt, 10 rounds, stored hash. Registration response hash exclusion is a remaining bug.
 
-**Q15. Koi doosre ki file dekh sakta hai?**
-QR fetch aur delete me ownership check hai. Par print API me abhi ownership/token check nahi hai — ye maine known gap ke taur pe note kiya hai, aur one-time token se fix hoga.
+**Q10. JWT kaise?**
 
-**Q16. Print page pe right-click block kyu kiya, kya wo secure hai?**
-Ye deterrent hai, security nahi. DevTools ya screenshot se bypass ho jata hai. Real protection server-side short-lived access aur watermarking se aayegi.
+User _id, signed with JWT_SECRET, 2h expiry; localStorage → Bearer header.
 
-### Category C — Challenges, Edge Cases, Resume Grilling (8)
+**Q11. Stateless matlab?**
 
-**Q17. Sabse bada challenge?**
-Expiry/self-destruct ko reliable banana — client timer pe depend karne ka problem. Isliye server-side expiry (TTL/cron) next step hai. *(Ya Challenge 2 — Cloudinary image vs raw delete.)*
+Login session table ke bina token verify. QR consumption state MongoDB mein alag hai.
 
-**Q18. 60-second expiry kaise implement ki?**
-React `setInterval` countdown, 0 pe delete API call. Honestly ye client-side hai; server enforcement roadmap pe hai.
+**Q12. JWT limitations?**
 
-**Q19. Agar user tab band kar de?**
-Delete call nahi jayegi, file reh jayegi. Fix: DB me `expiresAt` + cron/TTL cleanup job.
+LocalStorage XSS risk, no instant revocation/refresh flow. Restoring UI state secure-cookie redesign nahi hai.
 
-**Q20. Single-use kaise guarantee karoge?**
-JWT stateless hai to khud single-use nahi deta. DB/Redis me one-time token + atomic `findOneAndUpdate` se invalidate karunga.
+**Q13. AES use kiya?**
 
-**Q21. Zero data retention possible hai?**
-Absolute nahi (screenshot, cache, CDN). Hum shopkeeper ke system pe copy rehne ka risk kam karte hain — "minimal retention" sahi term hai.
+Nahi. Plain print-page URL hai. HTTPS transport encryption ko AES link encryption/E2EE mat bolo.
 
-**Q22. 99% risk mitigation kaise nikala?**
-Ye precise measurement nahi, qualitative estimate tha. Formal data nahi hai — isliye main use "reduced" bolna prefer karta hoon.
+**Q14. QR ke andar?**
 
-**Q23. Do log same time pe QR open karein to?**
-Abhi dono ko access milega. Fix: atomic `used` flag update; jo pehle aaya usko access, doosre ko 410.
+FRONTEND_URL/print/<fileId>, same target clickable link par bhi. Render URL production mein automatically set hota hai.
 
-**Q24. Server restart ho gaya cleanup se pehle?**
-File orphan reh jayegi. Fix: persistent `expiresAt` + startup/cron cleanup + retry queue.
+**Q15. Authorization kaise?**
 
-### Category D — Deployment, Testing, Ownership, Future (6)
+QR fetch/status/delete owner-only. Print: valid JWT + known unused/unexpired link. Dedicated signed recipient-scoped grant future hardening hai.
 
-**Q25. Secrets kaise manage kiye?**
-`.env` me (MONGO_URL, JWT_SECRET, Cloudinary keys), `.gitignore` me hai. Production me platform ke environment variables.
+**Q16. Right-click block security hai?**
 
-**Q26. Testing kaise ki?**
-Manual testing + Postman: auth failures, har file format, size limit, ownership, timer expiry, delete ke baad 404. Automated tests (Jest + Supertest) roadmap me.
+Deterrent only. Real implemented controls backend deadline + once-only API retrieval hain; screenshot prevention guarantee nahi.
 
-**Q27. 10,000 users pe kya toot'ega?**
-Pehle Cloudinary API rate limits aur single Node instance. Fix: queue, horizontal scaling + load balancer, `user` pe DB index, rate limiting.
+### Category C — Expiry, Races & Resume
+**Q17. Main challenge?**
 
-**Q28. Aapka personal contribution kya tha?** *(team project hai — README me contributors listed hain)*
-Apne actual kaam ka scope bolo (jaise backend APIs / auth / QR flow / frontend pages — **jo tumne sach me kiya**). Aur batao ki baki team ne kya kiya.
+Async cloud cleanup ko access/UI expiry se separate karna, aur simultaneous requests ko one winner tak restrict karna.
 
-**Q29. Ek cheez jo ab alag karoge?**
-Pehle server-side expiry + single-use token, phir encrypted/signed links, rate limiting, aur S3 presigned URLs.
+**Q18. 20s expiry kaise?**
 
-**Q30. Is project se kya seekha?**
-Security rules hamesha server pe enforce hote hain (client pe nahi). Aur resume claim wahi karo jo prove kar sako.
+First QR fetch sets persistent expiresAt; backend verifies; client timestamp display. Older 60s wording inaccurate thi.
+
+**Q19. Owner tab close kare?**
+
+Expiry/used-state API access block karte hain. Browser-triggered cloud cleanup may not run; worker pending hai.
+
+**Q20. Stateless JWT se single-use?**
+
+JWT identity check karta hai; MongoDB atomic consumedAt update document ko one-time banata hai.
+
+**Q21. Zero retention?**
+
+Guarantee nahi. New retrieval restrict aur cleanup request karte hain; recipient copies/provider storage beyond this guarantee hain.
+
+**Q22. 99% number?**
+
+No measured evidence. Percentage remove karo; qualitative risk reduction bolo.
+
+**Q23. Two people open together?**
+
+Atomic unused/unexpired claim: one byte response, others 410. Parallel-request regression test hai, real distributed-load validation pending.
+
+**Q24. Read/response failure?**
+
+Storage read failure before claim QR retain karta hai; after claim response loss consumed rehta hai. New upload needed ho sakta hai.
+
+### Category D — Deployment, Tests, Ownership
+**Q25. Secrets/deploy?**
+
+Ignored local .env; Render environment values, generated JWT secret; Atlas DB; no Mongo URI logging. Frontend has no secret credentials.
+
+**Q26. Tests?**
+
+16 frontend Vitest + Testing Library, 12 backend node:test cases. Build passes. Backend DB/cloud mocked; full-format/live load tests not claimed.
+
+**Q27. Scale?**
+
+Measure cloud latency, buffer memory, polling traffic, DB indexes and instance limits; then streaming/queue/indexing/scaling.
+
+**Q28. Personal contribution?**
+
+README team credits preserve karo; sirf actual files/changes you worked on explain karo.
+
+**Q29. Next improvement?**
+
+Independent cleanup worker, private/signed share delivery, cookie/session hardening, reliable PDF/Word support and integration tests.
+
+**Q30. Key learning?**
+
+Authentication, once-only authorization, expiry, UI state and physical deletion separate concerns hain. Browser countdown security boundary nahi.
 
 ---
 
 ## 12. 5-Minute Pre-Interview Cheat Sheet
 
-### Key Numbers
-| Cheez | Value |
+| Cheez | Current value |
 |---|---|
-| JWT expiry | 2 hours |
-| bcrypt rounds | 10 |
-| Upload limit | 10 MB |
-| Formats | jpg, jpeg, png, pdf, doc, docx |
-| Timer (code me) | 20 sec (resume 60 sec) |
-| QR error correction | H (High) |
-| Collections | 3 (users, files, qrcodes) |
+| Login JWT | 2h, localStorage/Bearer, /auth/me restore |
+| Password hashing | bcrypt 10 rounds |
+| Upload limit | 10MB |
+| Configured extensions | jpg/jpeg/png/pdf/doc/docx; JPEG aliases count once |
+| QR window | 20s from first owner QR fetch |
+| Single-use marker | consumedAt, atomic unused/unexpired update |
+| Owner status check | Roughly every 750ms |
+| QR PNG / correction | Data URL in DB / H |
+| Automated checks | 16 frontend + 12 backend; production build pass |
+| Public demo | https://kawach-bnpf.onrender.com |
 
-### Flow 5 bullets me
-1. Login → JWT (2h) milta hai.
-2. Upload → Multer → Cloudinary; File doc MongoDB me.
-3. Server QR banata hai (link: `/print/<fileId>`), QR PNG Cloudinary pe.
-4. Shopkeeper scan → print page → `GET /print/:id` → print.
-5. Timer 0 → `DELETE /file/delete/:id` → Cloudinary + QR doc + file doc delete.
+### Flow
+1. Phone Chrome aur laptop par same deployed origin mein pehle login.
+2. Laptop small PNG/JPG upload → progress + success toast.
+3. Generate QR/link → backend 20s window start.
+4. Recipient opens → backend fetch bytes + atomic consume → owner QR/timer hide.
+5. Loaded copy Print Document → dialog; owner page cleanup request. Reopen rejected.
 
-### Stack Summary
-React + Vite + Tailwind | Node + Express | MongoDB + Mongoose | Cloudinary | Multer | JWT + bcrypt | `qrcode`
+### Five Golden Lines
+1. “JWT authentication stateless hai; single-use document state MongoDB mein hai.”
+2. “Server expiry enforce karta hai, browser remaining time dikhata hai.”
+3. “We provide once-only retrieval, not control over physical print count.”
+4. “Owner page cleanup request karti hai; browser-independent cleanup worker is pending.”
+5. “AES, zero-retention guarantee aur 99% number ka unsupported claim nahi karta.”
 
-### Top 3 Challenges (1 line each)
-1. Cloudinary delete ke liye image vs raw resource type handle karna.
-2. Ownership checks (user ke bina file/QR/delete na ho).
-3. Reliable expiry — client timer se server-side enforcement ki zarurat samajh aayi.
-
-### 5 Golden Lines
-1. *"Ye prototype hai — maine core flow build kiya aur gaps ko khud identify kiya hai."*
-2. *"Security rules server pe enforce hote hain, client pe nahi."*
-3. *"Stateless JWT scale deta hai, par single-use ke liye thodi state chahiye."*
-4. *"Zero retention ek goal hai, guarantee nahi — hum risk kam karte hain."*
-5. *"Agar mere paas aur time hota, to server-side expiry, atomic single-use token aur encrypted links add karta."*
-
----
-
-> ✅ **Last advice:** Interview me *"mujhe ye nahi pata"* ya *"ye abhi implement nahi hai, par aise karunga"* bolna **kamzori nahi, maturity** hai. Galat claim pakda jaye to poora project doubt me aa jata hai.
+**Demo fallback:** Camera/Lens slow ho toh same QR target ka Open print page button use karo. Laptop camera scanner app mein built-in nahi. Phone par login first; expired QR ke liye fresh upload. Real paper print/spooler cleanup ka proof claim mat karo.
 
 ---
 
 ## 13. Short Interview Revision — Easy Hinglish
 
-> Upar ki guide ka quick supplement hai. Jahan purani wording zyada strong hai, neeche wali code-based corrections follow karo. **Working feature, limitation aur future plan alag bolna.**
+> Current code ke quick answers. **Implemented feature, measured result aur future plan alag bolo.**
 
-### 13.1 Project explain karne ki ready line
+### 13.1 Ready line
+> “Kawach ek deployed MERN prototype hai. QR ki validity first retrieval se 20s hai aur backend unused/unexpired QR atomically consume karke ek hi request ko document bytes deta hai. Owner page access detect karke QR/timer hide aur cleanup request karti hai. Auth JWT/bcrypt se hai; cleanup worker, AES aur all-format printing pending hain.”
 
-> “Kawach print-shop use case ke liye MERN document-sharing prototype hai. User login karke file upload karta hai. Original file Cloudinary par aur details MongoDB me rehti hain. Backend print-page link ka QR banata hai. QR screen par 20-second countdown delete request bhejta hai. Abhi expiry browser par depend karti hai; server-enforced expiry aur single-use access pending hain.”
-
-**Flow:** Login → upload → cloud file + DB entry → QR → print page → timer se delete request.
-
-**Yaad rakho:** JWT **2h**, bcrypt **10 rounds**, upload **10 MB**, allowed extensions **jpg/jpeg/png/pdf/doc/docx**, timer **20s**.
+**Flow:** Login → upload/toast → QR/link → recipient authenticated fetch → atomic consumedAt → owner accessed state + cleanup request → loaded image prints.
 
 ### 13.2 Start commands — Bas do terminals
 
@@ -792,22 +695,21 @@ Website: `http://localhost:5173`. API check: `http://localhost:8080/`; terminal 
 
 ### 13.3 Resume defend karne ki lines
 
-**Safe resume wording:** “Built a MERN document-sharing prototype with JWT login, Cloudinary uploads, QR-linked print pages, ownership checks for QR retrieval/deletion, and a client countdown that requests cleanup.”
-
-| Interviewer pooche | Seedha jawab |
+| Interviewer pooche | Current answer |
 |---|---|
-| QR authentication? | “QR page ka link hai; actual login JWT se hota hai.” |
-| AES-encrypted links? | “Current repo me AES nahi hai; is claim ko correct karunga.” |
-| 60-second expiry? | “Actual timer 20s aur frontend par hai; server expiry pending hai.” |
-| Self-destruct/post-access purge? | “Countdown delete request bhejta hai; print ke baad automatic deletion nahi.” |
-| Single-use JWT? | “JWT login proof hai, once-only access nahi. Server par used status check/update chahiye.” |
-| Zero retention / 99% reduction? | “Code zero retention guarantee nahi karta, aur percentage ka measurement nahi hai.” |
-| 5+ formats supported? | “Six extensions configured hain; current print popup images ke liye hai. PDF/Word viewer pending hai.” |
-| Secure session? | “2h signed bearer token hai; localStorage risk aur instant revoke ki limitation hai.” |
+| QR authentication? | QR link hai; login JWT se. |
+| AES links? | Not implemented; HTTPS ko app-level AES/E2EE nahi bolunga. |
+| 20s/60s expiry? | Actual persistent window 20s from first QR fetch; backend enforces, not just UI. 60s wording incorrect. |
+| Post-access cleanup? | Owner status polling detects access and triggers delete; no independent worker yet. |
+| Stateless + single-use? | JWT identity stateless; QR consumedAt is DB state, updated atomically. |
+| Zero retention / 99%? | Neither guaranteed/measured; repeated retrieval restrict hoti hai. |
+| Formats? | Six extensions configured, JPG/JPEG aliases. Image print works; complete PDF/Word evaluation not claimed. |
+| Session? | 2h JWT/localStorage + verified restore; no HttpOnly/refresh/revocation. |
+| Deployed? | Render single HTTPS origin, Atlas DB, Cloudinary original files; phone flow user-confirmed. |
 
-**“Resume me phir kyu likha?”** → “Intended aur implemented behavior wording me mix ho gaye the. Main claim correct karunga aur actual working scope code se explain karunga.”
+**Safe wording:** “Deployed a MERN prototype with server-enforced 20-second QR expiry, atomic single-use retrieval, access-state updates and cleanup retry handling.”
 
-**Personal contribution:** “Team project me mera actual kaam [part] tha. [file/API] me [change] kiya.” Sirf apna kaam bolo; unrun tests aur unmeasured users/speed ka claim mat karo. Home page ke big numbers bhi proof nahi hain.
+**Personal contribution:** Actual files/change aur team scope bolo. Claim correct karna ho toh “Intended aur implemented scope wording mein mix hua tha; current behavior code se explain karta hoon.”
 
 ### 13.4 Why this stack over another?
 
@@ -830,60 +732,64 @@ Website: `http://localhost:5173`. API check: `http://localhost:8080/`; terminal 
 
 **Corrections:** GridFS valid file storage hai. JWT token hai, cookie storage/transport ka tareeka—direct alternatives nahi. GSAP sirf animations ke liye hai.
 
-### 13.5 Important gaps — Kya missing hai aur kya karoge
+### 13.5 Remaining gaps — Updated list
 
-| Abhi kya hai | Interview me improvement bolo |
+| Current scope | Improvement |
 |---|---|
-| Timer QR fetch/display ke baad start; tab leave/close par cleanup ruk sakta hai. | “Server expiry time check karega; alag background cleanup aur retry hoga.” |
-| Print API JWT check karti hai, owner/share permission nahi. | “Owner management aur shopkeeper ke limited share access ke rules alag banaunga.” |
-| Cloud deletion fail ho tab bhi DB delete/success; QR cloud PNG reh jaati hai. | “Cloud result verify, cleanup IDs preserve aur retry karunga.” |
-| Upload/DB/QR ke beech failure se leftover data. | “Already-created resources ka cleanup karunga; DB transaction cloud operation undo nahi karti.” |
-| Signup auto-login nahi; refresh par user/file ID reset. | “Signup ke baad login aur startup auth restore; logout par related state clear.” |
-| QR page ke 401 handler me `logout` undefined. | “Context se function lekar consistent auth errors handle karunga.” |
-| PDF/Word viewer, deep file validation aur clean upload errors missing. | “Proper viewer/conversion, content checks aur clear size/type errors add karunga.” |
-| DB URL logs, signup response me password hash, broad CORS. | “Secret logs hataunga, safe response fields aur allowed frontend origins rakhunga.” |
+| API expiry works; owner-triggered physical cleanup | Worker + persistent retries + startup recovery |
+| Plain fileId link + logged-in recipient | Signed/random scoped access capability; private storage |
+| Original upload + DB + QR save not transactional across providers | Compensating cleanup; preserve IDs on partial failure |
+| Auth user refresh/new-tab restore fixed; fileId state memory-only | Better owner document navigation/status recovery |
+| Signup no auto-login, signup toast mismatch, registration hash response | Consistent signup/login/error UX + safe fields |
+| Image popup and extension allowlist | PDF/Word viewer, deep content checks, malware scanning |
+| Owner ref mismatch, no QR fileId uniqueness constraint | Schema/index hardening with migration plan |
+| 28 regression tests; external operations mocked | CI, actual Mongo/cloud race/failure tests, browser/load tests |
 
-**Do aur code details:** File owner `ref: 'User'` actual model `'users'` se mismatch hai; QR `fileId` unique enforce nahi. Loading/retry UI, toast/listener cleanup aur automated tests bhi pending polish hain.
+**Already fixed:** second QR cloud upload, expiry display/delete wait, owner accessed status, used-link replay, print reload logout, missing global toast host aur DB URI logging. CORS ab broad origin reflection ke bajaye configured frontend origin use karta hai. Inhe pending mat bolo.
 
-**Priority:** Correct access → server expiry/private delivery → reliable cleanup → document support/UX/tests.
-
-### 13.6 Essential cross-questions — One-line answers
+### 13.6 Essential cross-questions
 
 | Sawaal | Easy answer |
 |---|---|
-| Authentication vs authorization? | “Tum kaun ho” vs “is file ki permission hai?” |
-| MongoDB + Cloudinary dono? | DB me file ka register; cloud me actual file. |
-| Middleware/FormData? | Middleware gate check; FormData file bhejne ka browser format. Upload field naam `file` hai. |
-| React hooks kahan? | State: form/timer; effect: fetch/timer; context: user/file; ref: DOM/animation. |
-| JWT encrypted hai? Logout se revoke? | Signed hai, encrypted nahi. Logout browser token hatata hai; copied token expiry tak valid. |
-| Two users same time open karein? | Abhi dono access kar sakte hain; future me ek DB step me unused check + used update. |
-| Used mark hua par network fail? | Legitimate retry block ho sakta hai; limited retry/session ya new share ka rule chahiye. |
-| Sirf one-time API enough? | Nahi; permanent public file URL dobara khul sakta hai. Actual delivery bhi private/short-lived chahiye. |
-| TTL se exact deletion? | DB cleanup delayed ho sakta hai; Cloudinary delete nahi hoti. Access expiry aur cloud cleanup alag enforce karo. |
-| Print/screenshot rok sakte ho? | Browser ko data milta hai; shortcuts block security guarantee nahi. Print event physical paper output prove nahi karta. |
-| CORS / localStorage risk? | CORS auth replacement nahi; malicious page JavaScript localStorage token chura sakti hai. |
-| 10,000 users par? | Exact bottleneck guess nahi; uploads, DB aur cloud limits measure karke queue/scaling decide karunga. |
-| Kya test karoge? | No-token, wrong-owner, size/type, tab-close, cloud failure aur parallel access; sirf actually run tests completed bolo. |
+| Authentication vs authorization? | Identity vs which operation/document you may access. |
+| MongoDB + Cloudinary? | DB stores file/QR state; Cloudinary stores original document. |
+| Multipart field? | FormData field name `file`; Multer streams upload. |
+| JWT encrypted/revoked? | Signed, not encrypted. Client logout doesn't revoke a copied token. |
+| Two requests together? | Atomic consumedAt claim gives one successful byte response. |
+| Used mark + response lost? | Still consumed; new upload may be required. |
+| One API response = one physical print? | No; loaded blob copy/screenshots/spooler outside that guarantee. |
+| Private delivery? | Recipient gets bytes rather than original URL; origin Cloudinary asset itself is not private yet. |
+| TTL index? | None. expiresAt API checks exist; a worker must separately purge cloud files. |
+| Why phone login? | LocalStorage token is per browser/origin; laptop login doesn't transfer. |
+| Printing automatic after scan? | Scan → link tap → print page → Print Document click; popup/browser support needed. |
+| Tests done? | 16 frontend + 12 backend regression tests; DB/cloud mocked, live distributed/load evaluation pending. |
 
-Expiry/print-event details: [MongoDB TTL](https://www.mongodb.com/docs/manual/core/index-ttl/), [MDN afterprint](https://developer.mozilla.org/en-US/docs/Web/API/Window/afterprint_event).
+### 13.7 Demo & Troubleshooting
 
-### 13.7 Demo aur last-minute revision
+**Deployed demo:** Phone Chrome mein https://kawach-bnpf.onrender.com/login par pehle login → laptop par fresh small PNG/JPG upload → Generate QR → 20s ke andar Lens/Camera link same Chrome mein kholo → owner “Document accessed” dekhe → recipient Print Document. Dialog recipient device par khulega. Reopen rejected; print se pehle loaded page refresh mat karo.
 
-**Laptop demo:** Start → signup ke baad login → sample PNG/JPG select (auto-upload) → Generate QR (existing QR fetch + 20s timer) → same browser ke doosre tab me `/print/<fileId>` → popups allow → print. Owner QR tab khula rakho. Delete verify karte waqt DB/cloud dekho, sirf toast nahi.
+**Same-laptop fallback:** QR ke saath Open print page same target new tab kholta hai. Built-in laptop webcam scanner nahi hai. Popup permissions pehle ready rakho.
 
-**Phone demo:** Same Wi-Fi; `ipconfig` se laptop IP lo. Server `FRONTEND_URL=http://<IP>:5173`, client `VITE_BACKEND_API=http://<IP>:8080`; restart, frontend `npm run dev -- --host 0.0.0.0`, network/firewall reachability check, naya upload. Phone par same browser/origin me pehle login karo; laptop ka login phone par transfer nahi hota. Phone ka `localhost` phone khud hai.
+**Local phone demo only:** Same Wi-Fi; `ipconfig` se laptop IP; server FRONTEND_URL=http://<IP>:5173, client VITE_BACKEND_API=http://<IP>:8080; frontend `npm run dev -- --host 0.0.0.0`; phone same origin par pehle login. Phone ka localhost phone khud hai.
 
-**Code dikhana ho:** `Dashboard.jsx` → `fileRoutes.js` → `qrcodeController.js` → `GenerateQR.jsx` → `printRoutes.js`/`Print.jsx`. Auth ke liye `authController.js` + `authMiddleware.js`.
+| Symptom | Check |
+|---|---|
+| Deployed login 404 | Response “Email is not registerd”/“Invalid Password” ho sakta hai; current controller credential failures ko 404 deta hai. New Atlas DB mein local users auto migrate nahi hote. |
+| Phone document unavailable | Phone Chrome login first. Missing/invalid JWT par clear sign-in instruction; expired/used QR needs fresh upload. |
+| MongoParseError/startup fails | MONGO_URL value sirf valid mongodb:// or mongodb+srv:// URI; duplicate variable assignment nahi. Atlas credentials/IP access verify. |
+| Upload slow/reset | Original cloud upload network-dependent; extra QR upload removed. Check readable upload response; no fixed speed claim. |
+| Popup blocked | Allow popup and retry Print Document on the still-loaded page. |
+| Cleanup fails | QR remains disabled; owner retry button. Check DB/cloud confirmation, not just a toast. |
 
-**Review result:** Backend syntax checks pass; frontend lint me existing **26 errors, 2 warnings**. Full app/cloud/print/load test is review me run nahi hue; code fixes bhi implement nahi hue.
+**Code to show:** Dashboard → fileRoutes/qrExpiry → GenerateQR → printRoutes/documentDelivery → Print; auth ke liye AuthContext + authRoutes/me + authMiddleware. Deployment: render.yaml + app.js.
 
-**Last line yaad kar lo:** “Maine core flow banaya/samjha hai; current limitations clear hain. Security rule frontend par dikhana enough nahi, backend par enforce karna padta hai.” “Maine banaya” sirf apne actual contribution ke liye bolo.
+**Latest verification:** 16 frontend + 12 backend tests, production build pass. User confirmed deployed phone scan/open flow; no claim of physical printer/load/security audit completion.
 
 ---
 
 ## 14. Upload Speed aur QR Expiry Fix — 7 December 2026
 
-Ye appendix is fix ke liye latest reference hai; upar ka original review historical hai.
+Implementation notes; core guide bhi current code se reconcile ki gayi hai.
 
 ### Ab kya change hua
 
@@ -895,8 +801,8 @@ Ye appendix is fix ke liye latest reference hai; upar ka original review histori
 
 ### Verification actually run
 
-- `cd client` → `npm test`: **6 frontend tests pass** — pending/failed cloud delete, exact timer boundary, background-tab recovery, existing server deadline, duplicate upload prevention aur failed-upload recovery.
-- `cd server` → `npm test`: **7 backend tests pass** — QR generation without remote upload, atomic deadline initialization/preservation, expired QR/print rejection aur JSON upload-error handling. Backend tests mock DB/cloud calls; full database integration/load tests nahi hain.
+- `cd client` → `npm test`: **16 frontend tests pass** — pending/failed cloud delete, exact timer boundary, background-tab recovery, existing server deadline, duplicate upload prevention aur failed-upload recovery.
+- `cd server` → `npm test`: **12 backend tests pass** — QR generation without remote upload, atomic deadline initialization/preservation, expired QR/print rejection aur JSON upload-error handling. Backend tests mock DB/cloud calls; full database integration/load tests nahi hain.
 - Frontend production build aur changed frontend files/tests ka targeted ESLint pass. Changed backend route/middleware syntax checks pass.
 - Live Cloudinary diagnostic: tiny disposable PNG ~3.3 seconds mein upload hui; diagnostic asset successfully delete kiya. Ye full-app benchmark ya large-file speed guarantee nahi hai.
 
@@ -904,7 +810,7 @@ Ye appendix is fix ke liye latest reference hai; upar ka original review histori
 
 > “I removed a redundant Cloudinary upload for QR images, added upload progress and error handling, and enforced a persistent 20-second QR deadline on the backend. The UI hides expired QR codes immediately, independently of cloud deletion latency.”
 
-**Limits abhi bhi yaad rakho:** Is fix mein AES/single-use redemption/secure-session redesign add nahi hua. Print API se pehle se mil chuka public Cloudinary URL expire hone ka guarantee nahi hai. Browser close hone par cleanup ke liye independent worker abhi nahi hai; server expiry new API access reject karti hai, physical cloud purge ki exact deadline guarantee nahi karti. “Zero retention” aur “99% risk reduction” abhi bhi measured/proven claims nahi hain.
+**Limits abhi bhi yaad rakho:** Single-use retrieval implemented hai (Section 15); AES aur HttpOnly/refresh/revocation session redesign add nahi hua. Print API se pehle se mil chuka public Cloudinary URL expire hone ka guarantee nahi hai. Browser close hone par cleanup ke liye independent worker abhi nahi hai; server expiry new API access reject karti hai, physical cloud purge ki exact deadline guarantee nahi karti. “Zero retention” aur “99% risk reduction” abhi bhi measured/proven claims nahi hain.
 
 **Run updated code:** Backend restart (`cd server`, `npm start`); frontend restart (`cd client`, `npm run dev`). Naya document upload karke QR generate karo. Frontend dependencies kisi aur machine par install karne ke liye `npm install` run karo. Expired QR dobara generate karne ke bajaye new upload use karo.
 
@@ -915,11 +821,11 @@ Print popup pehle `window.opener.location.href` se parent page reload karta tha.
 - Print dialog close/finish ke baad ab React navigation use hoti hai; parent page full reload nahi hota. One-second forced popup-close timer bhi remove hua; `afterprint` event use hota hai. Print dialog close hona physical printing success ka proof nahi hai.
 - New tab/refresh par AuthContext existing token ke saath `GET /api/v1/auth/me` call karke verified user restore karta hai. ProtectedRoute restoration complete hone tak wait karta hai. Endpoint password hash return nahi karta.
 - Invalid/expired token backend reject kare to login dobara chahiye. JWT expiry abhi bhi 2 hours hai; new session storage/security redesign nahi hua.
-- Verification: **10 frontend + 8 backend tests pass**; production build pass. Isme print ke baad React navigation/token preservation aur new-page session restoration ke regression tests included hain.
+- Verification: **16 frontend + 12 backend tests pass**; production build pass. Isme print ke baad React navigation/token preservation aur new-page session restoration ke regression tests included hain.
 
 ## 15. Single-use Document Access — Implemented Follow-up
 
-Ye section single-use behavior ke liye latest reference hai; pehle ke sections mein single-use missing likha hai, woh historical state tha.
+Single-use implementation ki details; same behavior core architecture/API/Q&A sections mein bhi reflected hai.
 
 **Flow ab:** QR first retrieval se maximum 20 seconds valid hai. Logged-in recipient print page kholta hai; backend original document bytes fetch karta hai. Storage fetch successful hone ke baad MongoDB mein `consumedAt` atomically set hota hai, condition: QR abhi unexpired aur unused ho. Sirf winning request ko document bytes milte hain. Concurrent/repeated requests `410` paati hain. Storage download failure par claim nahi hota, toh remaining validity mein retry possible hai.
 
@@ -929,7 +835,7 @@ Ye section single-use behavior ke liye latest reference hai; pehle ke sections m
 
 **Important distinctions:** Ye once-only API retrieval hai, physical print count control nahi. Server claim ke baad recipient connection fail ho toh QR consumed reh sakta hai; automatic reset nahi hota. Browser mein mil chuki copy/screenshot/print spooler ko server erase nahi kar sakta. Original cloud asset ko owner-side cleanup request delete karti hai; owner tab closed ho toh independent cleanup worker abhi bhi pending hai. Existing Cloudinary links already obtained before this update are outside the new API's single-use enforcement. AES aur zero-retention guarantee is update ka part nahi hain.
 
-**Verification:** **14 frontend + 11 backend tests pass**, production build pass. Eight simultaneous print HTTP requests ka regression test exactly one successful byte response assert karta hai; storage failure without consumption, owner access status, UI timer/link removal, cleanup-failure behavior, blocked popup aur replay messaging bhi covered hain. DB/cloud operations backend tests mein mocked hain; live multi-instance/MongoDB load test run nahi hua.
+**Verification:** **16 frontend + 12 backend tests pass**, production build pass. Eight simultaneous print HTTP requests ka regression test exactly one successful byte response assert karta hai; storage failure without consumption, owner access status, UI timer/link removal, cleanup-failure behavior, blocked popup aur replay messaging bhi covered hain. DB/cloud operations backend tests mein mocked hain; live multi-instance/MongoDB load test run nahi hua.
 
 **Interview line:** “I enforce single-use document retrieval with an atomic MongoDB claim and server-side expiry. The owner page observes access status and hides the QR immediately after detecting consumption; the recipient receives document bytes rather than a reusable cloud URL.”
 
@@ -937,7 +843,7 @@ Backend restart aur frontend refresh ke baad naya upload use karke demo karo.
 
 ## 16. Saare Recent Changes — Short Revision
 
-**Latest behavior ke liye ye summary padho.** Sections 14–15 mein detailed explanation hai; purane sections original review preserve karte hain.
+**Quick summary:** Sections 0–13 current behavior explain karte hain; Sections 14–15 implementation details dete hain.
 
 | Change | Kaise implement kiya / code kahan hai |
 |---|---|
@@ -953,11 +859,13 @@ Backend restart aur frontend refresh ke baad naya upload use karke demo karo.
 | Print ke baad false logout fixed | `Print.jsx`: full-page redirect ki jagah React navigation. `AuthContext.jsx` + `/auth/me`: existing JWT verify karke refresh/new tab par user restore; protected route restore hone tak wait karti hai. |
 | Cleanup failure handling | QR pehle disable; Cloudinary deletion result verify hota hai. Failure par retry ke liye DB metadata retain aur UI retry button. Already-absent cloud file ka retry idempotent hai. |
 
+**Deployed phone demo:** First login in phone Chrome at https://kawach-bnpf.onrender.com, then generate a fresh QR on the laptop; no shared Wi-Fi requirement for the public URL.
+
 **Current flow:** Login → upload + toast → Generate QR/link → recipient opens within 20s → backend downloads bytes + atomically consumes QR → owner sees **Document accessed**, timer stops → loaded recipient copy prints → owner page requests cleanup. Koi open na kare toh 20s par QR expires aur owner page cleanup request karti hai.
 
-**Phone demo:** Same Wi-Fi → server `FRONTEND_URL=http://<laptop-IP>:5173`, client `VITE_BACKEND_API=http://<laptop-IP>:8080` → restart backend, frontend `npm run dev -- --host 0.0.0.0` → phone par isi frontend address mein pehle login → laptop se new upload/QR → Camera/Google Lens scan → **Print Document**. Phone ka `localhost` laptop nahi hai; dialog scanned device par khulta hai. Current popup image printing ke liye hai; PDF/Word printing abhi reliable support nahi hai.
+**Local phone demo only:** Same Wi-Fi → server `FRONTEND_URL=http://<laptop-IP>:5173`, client `VITE_BACKEND_API=http://<laptop-IP>:8080` → restart backend, frontend `npm run dev -- --host 0.0.0.0` → phone par isi frontend address mein pehle login → laptop se new upload/QR → Camera/Google Lens scan → **Print Document**. Phone ka `localhost` laptop nahi hai; dialog scanned device par khulta hai. Current popup image printing ke liye hai; PDF/Word printing abhi reliable support nahi hai.
 
-**Verified:** 14 frontend + 11 backend tests pass; production build pass. Tests: `cd client` → `npm test`; `cd server` → `npm test`.
+**Verified:** 16 frontend + 12 backend tests pass; production build pass. Tests: `cd client` → `npm test`; `cd server` → `npm test`.
 
 **Resume/interview safe line:** “Implemented server-enforced 20-second QR expiry and atomic single-use document retrieval, with access-status updates, cleanup retry handling, and JWT-based session restoration.”
 
@@ -989,6 +897,6 @@ Backend restart aur frontend refresh ke baad naya upload use karke demo karo.
 
 **Interview demo:** Render free web services spin down after 15 minutes without incoming traffic, so open the site before the demo and wait for it to wake up. The 20-second QR window starts only when you generate/retrieve the QR. Official references: [Render free service behavior](https://render.com/docs/free), [Render environment variables](https://render.com/docs/environment-variables), [Atlas connection setup](https://www.mongodb.com/docs/atlas/connect-to-database-deployment/).
 
-**Deployment-prep validation:** 14 frontend + 12 backend tests pass; production build passes. The deployment regression test covers homepage/login/direct QR routes and ensures missing API/assets return 404 instead of React HTML. A public deployment still needs the connected hosting accounts and Atlas/cloud environment values; local preparation is not proof the site is live.
+**Deployment validation:** 16 frontend + 12 backend tests pass; production build passes. The deployment regression test covers homepage/login/direct QR routes and ensures missing API/assets return 404 instead of React HTML. Deployment is https://kawach-bnpf.onrender.com; user confirmed the phone scan/open flow after phone login. Test passes do not prove physical printing, load capacity or guaranteed retention.
 
 **Phone login follow-up:** Laptop ka JWT phone mein transfer nahi hota. Google Lens se khola gaya page same phone/browser origin mein login chahta hai. Missing/invalid token par print page ab generic connection error ke bajaye **Sign in to open this document** aur sign-in button dikhata hai. Pehle phone par login, phir owner se fresh QR generate/scan karo; login karne se old QR ki 20-second validity reset nahi hoti. Current validation: 16 frontend + 12 backend tests pass, build pass.
