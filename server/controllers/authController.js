@@ -77,9 +77,9 @@ export const loginController = async (req, res) => {
     }
     const match = await comparePassword(password, user.password);
     if (!match) {
-      return res.status(404).send({
+      return res.status(401).send({
         success: false,
-        message: "Invalid Password",
+        message: "Wrong password. Please try again.",
       });
     }
     //token

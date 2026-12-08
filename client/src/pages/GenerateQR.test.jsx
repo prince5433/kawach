@@ -34,8 +34,10 @@ describe('QR expiry', () => {
     expect(screen.queryByRole('link', { name: 'Open print page' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Expired' }).disabled).toBe(true);
     expect(axios.delete).toHaveBeenCalledTimes(1);
+    const requestsAtExpiry = axios.get.mock.calls.length;
     act(() => { vi.advanceTimersByTime(10000); });
     expect(axios.delete).toHaveBeenCalledTimes(1);
+    expect(axios.get).toHaveBeenCalledTimes(requestsAtExpiry);
   });
 
   it('stays hidden if cleanup fails and exposes a retry', async () => {

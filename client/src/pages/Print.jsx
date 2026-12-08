@@ -70,6 +70,8 @@ const Print = () => {
           ? 'Please sign in on this phone in this browser. Then ask the owner for a fresh QR code and scan it within 20 seconds.'
           : error.response?.status === 410
           ? 'This document has already been accessed or the QR code has expired. Ask the owner for a new upload.'
+          : error.response?.status === 502
+          ? 'The document could not be downloaded from storage. Please ask the owner to check Cloudinary access and upload it again.'
           : 'Unable to load the document. Please check your connection.';
         toast.error(message);
         setErrorMessage(message);
@@ -126,12 +128,20 @@ const Print = () => {
       const style = printWindow.document.createElement('style');
       style.textContent = 'body { margin: 0; } img { max-width: 100%; height: auto; }';
       printWindow.document.head.appendChild(style);
-      const image = printWindow.document.createElement('img');
+      const isPdf = fileData.mimetype === 'application/pdf';
+      const image = printWindow.document.createElement(isPdf ? 'iframe' : 'img');
+      if (isPdf) {
+        image.title = 'PDF document';
+        image.style.cssText = 'width:100%;height:100vh;border:0';
+      }
       image.alt = 'Document';
       image.onload = () => {
         if (printWindow.closed) return;
         printWindow.focus();
-        printWindow.print();
+        if (isPdf) {
+          image.contentWindow.focus();
+          image.contentWindow.print();
+        } else printWindow.print();
       };
       image.onerror = () => {
         printWindow.close();

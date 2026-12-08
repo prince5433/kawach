@@ -11,8 +11,25 @@ import upload from '../middlewares/multer.js';
 import authRoutes from '../routes/authRoutes.js';
 import userModel from '../models/userModel.js';
 import { documentDelivery } from '../utils/documentDelivery.js';
+import { hashPassword } from '../helper/authHelper.js';
+import { loginController } from '../controllers/authController.js';
 
 const id = '507f1f77bcf86cd799439011';
+
+test('wrong passwords return a clear message with HTTP 401', async t => {
+    const password = await hashPassword('correct-password');
+    t.mock.method(userModel, 'findOne', async () => ({ _id: id, password }));
+    let status;
+    let body;
+    const response = {
+        status(value) { status = value; return this; },
+        send(value) { body = value; },
+    };
+    await loginController({ body: { email: 'owner@example.com', password: 'wrong-password' } }, response);
+    assert.equal(status, 401);
+    assert.equal(body.message, 'Wrong password. Please try again.');
+    assert.equal(body.success, false);
+});
 async function api(t) {
     const oldSecret = process.env.JWT_SECRET;
     process.env.JWT_SECRET = 'test-only-secret';

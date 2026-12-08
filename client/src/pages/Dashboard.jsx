@@ -79,7 +79,8 @@ const Dashboard = () => {
       const res = await axios.post('/api/v1/file/upload', formData, {
         timeout: 45000,
         onUploadProgress: event => {
-          if (event.total) setUploadProgress(Math.round(event.loaded * 100 / event.total));
+          const progress = event.total ? event.loaded / event.total : event.progress;
+          if (Number.isFinite(progress)) setUploadProgress(Math.min(100, Math.max(0, Math.round(progress * 100))));
         },
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('token')}`
@@ -159,12 +160,24 @@ const Dashboard = () => {
             {selectedFile ? (      // if file is selected run this
               <div className="space-y-4">
                 <p className="text-cyan-500">Selected: {selectedFile.name}</p>
+                {uploading && (
+                  <div className="max-w-md mx-auto space-y-2" role="status" aria-live="polite">
+                    <p className="text-cyan-400">
+                      {uploadProgress}% uploaded{uploadProgress === 100 ? ' — Saving document…' : ''}
+                    </p>
+                    <div role="progressbar" aria-label="Document upload" aria-valuemin={0}
+                      aria-valuemax={100} aria-valuenow={uploadProgress}
+                      className="h-2 bg-gray-800 rounded-full overflow-hidden">
+                      <div className="h-full bg-cyan-500 transition-all" style={{ width: `${uploadProgress}%` }} />
+                    </div>
+                  </div>
+                )}
                 <button
                   onClick= {() => navigate('/generate-qr')}
                   disabled={uploading}
                   className="bg-gradient-to-r from-cyan-600 to-blue-600 px-6 py-3 rounded-lg hover:opacity-90 transition"
                 >
-                  {uploading ? (uploadProgress < 100 ? `Uploading ${uploadProgress}%…` : 'Saving document…') : 'Generate QR Code'}
+                  {uploading ? (uploadProgress < 100 ? `Uploading ${uploadProgress}%…` : '100% — Saving document…') : 'Generate QR Code'}
                 </button>
               </div>
             ) : (   //if not selected run this

@@ -24,7 +24,7 @@ router.get('/:fileId', isAuthenticated, async (req, res) => {
             });
         }
         // Fetch bytes before consuming: a storage/network failure must not burn the link.
-        const content = await documentDelivery.read(file.path);
+        const content = await documentDelivery.read(file.path, { publicId: file.PublicId });
         // Atomic claim: concurrent requests can fetch, but only one gets the document.
         const claimed = await QRModel.findOneAndUpdate({
             _id: activeQR._id,
@@ -41,7 +41,7 @@ router.get('/:fileId', isAuthenticated, async (req, res) => {
         res.status(200).send(content);
     } catch (error) {
         console.error('Print route error:', error);
-        res.status(500).json({
+        res.status(error.code === 'DOCUMENT_STORAGE_UNAVAILABLE' ? 502 : 500).json({
             success: false,
             message: 'Error processing print request'
         });

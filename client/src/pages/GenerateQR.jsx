@@ -14,7 +14,7 @@ const GenerateQR = () => {
   const [qrGenerated, setQrGenerated] = useState(false);
   const [qrCode, setQrCode] = useState(null);
   const [documentInfo, setDocumentInfo] = useState(null);
-  const [timeLeft, setTimeLeft] = useState(20); // 1 minutes in seconds
+  const [timeLeft, setTimeLeft] = useState(20);
   const [expiresAt, setExpiresAt] = useState(null);
   const [expired, setExpired] = useState(false);
   const expirationHandled = useRef(false);
@@ -83,6 +83,7 @@ const GenerateQR = () => {
       setQrGenerated(false);
       setDocumentInfo(null);
       setExpired(true);
+      setExpiresAt(null);
       axios.delete(`/api/v1/file/delete/${fileId}`, {
         timeout: 15000,
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }

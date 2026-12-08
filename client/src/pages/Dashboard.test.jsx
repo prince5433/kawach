@@ -44,3 +44,19 @@ it('shows the server upload error and lets the user select a file again', async 
   expect(screen.getByText('Select File')).toBeTruthy();
   expect(mocks.navigate).not.toHaveBeenCalled();
 });
+
+it('keeps the percentage visible while the server saves the uploaded document', async () => {
+  axios.post.mockImplementation(() => new Promise(() => {}));
+  const { container } = render(<Dashboard />);
+  fireEvent.change(container.querySelector('input[type="file"]'), {
+    target: { files: [new File(['sample'], 'sample.pdf')] },
+  });
+  const { onUploadProgress } = axios.post.mock.calls[0][2];
+  act(() => onUploadProgress({ loaded: 45, total: 100 }));
+  expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('45');
+  expect(screen.getByText('45% uploaded')).toBeTruthy();
+  act(() => onUploadProgress({ loaded: 100, total: 100 }));
+  expect(screen.getByText('100% uploaded — Saving document…')).toBeTruthy();
+  expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('100');
+  expect(mocks.navigate).not.toHaveBeenCalled();
+});

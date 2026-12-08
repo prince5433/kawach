@@ -42,8 +42,7 @@ const Login = () => {
             toast.error(res.data.message, { position: "top-center" });
         }
     } catch (err) {
-      console.log(err);
-      toast.error("Something went wrong", { position: "top-center" });
+      toast.error(err.response?.data?.message || 'Unable to sign in. Check your connection and try again.', { position: "top-center" });
     }
   }
 
