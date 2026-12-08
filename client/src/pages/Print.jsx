@@ -109,6 +109,16 @@ const Print = () => {
     }
 
     try {
+      if (fileData.mimetype === 'application/pdf') {
+        // Open the already-loaded bytes as a top-level PDF. Mobile browsers may
+        // show an "Open" placeholder for embedded PDFs and cannot print that frame.
+        const viewer = window.open(fileData.url, '_blank');
+        if (!viewer) toast.error('Please allow popups to open the PDF');
+        else viewer.opener = null;
+        // Keep this page and its blob alive so returning from the viewer can retry
+        // without requesting the consumed one-time link again.
+        return;
+      }
       const printWindow = window.open('', '_blank');
       if (!printWindow) {
         toast.error('Please allow popups to print');
@@ -128,20 +138,12 @@ const Print = () => {
       const style = printWindow.document.createElement('style');
       style.textContent = 'body { margin: 0; } img { max-width: 100%; height: auto; }';
       printWindow.document.head.appendChild(style);
-      const isPdf = fileData.mimetype === 'application/pdf';
-      const image = printWindow.document.createElement(isPdf ? 'iframe' : 'img');
-      if (isPdf) {
-        image.title = 'PDF document';
-        image.style.cssText = 'width:100%;height:100vh;border:0';
-      }
+      const image = printWindow.document.createElement('img');
       image.alt = 'Document';
       image.onload = () => {
         if (printWindow.closed) return;
         printWindow.focus();
-        if (isPdf) {
-          image.contentWindow.focus();
-          image.contentWindow.print();
-        } else printWindow.print();
+        printWindow.print();
       };
       image.onerror = () => {
         printWindow.close();
@@ -199,9 +201,15 @@ const Print = () => {
                      flex items-center justify-center space-x-2 font-semibold"
           >
             <FaPrint className="text-xl" />
-            <span>Print Document</span>
+            <span>{fileData?.mimetype === 'application/pdf' ? 'Open PDF to Print' : 'Print Document'}</span>
           </button>
 
+          {fileData?.mimetype === 'application/pdf' && (
+            <p className="text-sm text-cyan-300 text-center">
+              Open the PDF, then choose Print from the PDF viewer or its Share menu.
+              On your phone, select a printer or Save as PDF. Keep this page open until you finish.
+            </p>
+          )}
           <p className="text-sm text-gray-400 text-center mt-4">
             This link has been consumed. You can print this loaded copy; reopening the link will be rejected.
           </p>
